@@ -95,6 +95,17 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     bypassAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, params::kBypass, bypassBtn_);
     addAndMakeVisible(bypassBtn_);
 
+    presetDisplayBtn_.setTooltip("Opens the Preset Browser to filter by category, search, and read preset notes.");
+    prevPresetBtn_.setTooltip("Loads the previous preset.");
+    nextPresetBtn_.setTooltip("Loads the next preset.");
+    savePresetBtn_.setTooltip("Saves the current settings as a new user preset.");
+    dupPresetBtn_.setTooltip("Duplicates the current settings into a copy preset.");
+    resetBtn_.setTooltip("Resets everything to INIT - Clean (all 6 modules OFF, neutral post-chain).");
+    slotABtn_.setTooltip("Switches to comparison slot A.");
+    slotBBtn_.setTooltip("Switches to comparison slot B.");
+    copySlotBtn_.setTooltip("Copies the active A/B slot settings into the other slot.");
+    bypassBtn_.setTooltip("Smoothly bypasses all processing for dry/wet comparison.");
+
     // Upper independent always-active post-chain global strip
     const std::array<const char*, 7> topIds{
         params::kMacroTexture, params::kMacroWarmth, params::kMacroCrunch,
@@ -103,11 +114,21 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     const std::array<const char*, 7> topNames{
         "TEXTURE", "WARMTH", "CRUNCH", "FX", "WEIGHT", "TONE", "MIX"
     };
+    const std::array<const char*, 7> topTips{
+        "Post-chain tilt from smooth analog WARM (left) to crisp GRIT (right). Active even with all modules OFF.",
+        "Adds even-harmonic bloom and gentle high-frequency softening after the module chain.",
+        "Adds tight harmonic bite and subtle bit reduction after the module chain.",
+        "Controls the creative post-chain FX blend (GHOST / RING / WARP / SUB). Always zero-latency.",
+        "Boosts punchy low-end body around 68 Hz after the module chain.",
+        "Smooth tilt EQ from dark and mellow (left) to open and bright (right).",
+        "Global dry/wet blend between the unprocessed input and the processed signal."
+    };
     for (size_t i = 0; i < 7; ++i)
     {
         topSliders_[i] = std::make_unique<juce::Slider>();
         configureKnobBehavior(*topSliders_[i], false);
-        topSliders_[i]->setPopupDisplayEnabled(true, true, this);
+        topSliders_[i]->setPopupDisplayEnabled(true, false, this);
+        topSliders_[i]->setTooltip(topTips[i]);
         topSliders_[i]->setDoubleClickReturnValue(true, (i == 0 || i == 5) ? 0.5 : (i == 6 ? 1.0 : 0.0));
         topLabels_[i] = std::make_unique<juce::Label>(juce::String(), topNames[i]);
         topLabels_[i]->setJustificationType(juce::Justification::centred);
@@ -119,16 +140,22 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
             addAndMakeVisible(*topLabels_[i]);
     }
     fxModeCombo_ = makeCombo(params::kMacroFxMode, { "GHOST", "RING", "WARP", "SUB" });
+    fxModeCombo_.box->setTooltip("Selects the zero-latency post-chain FX mode: GHOST (reverse swells), RING (ring-mod), WARP (allpass/wavefold), or SUB (-1 oct).");
 
     // Dual analog VU meters + I/O + peak LED bar
+    vuL_.setTooltip("Left channel output VU meter (-20 to +3 dB).");
+    vuR_.setTooltip("Right channel output VU meter (-20 to +3 dB).");
+    ledMeter_.setTooltip("Stereo peak LED meter (green signal, amber hot, red near clipping).");
     addAndMakeVisible(vuL_);
     addAndMakeVisible(vuR_);
     addAndMakeVisible(ledMeter_);
 
     configureKnobBehavior(inputTrimSlider_, true);
     configureKnobBehavior(outputGainSlider_, true);
-    inputTrimSlider_.setPopupDisplayEnabled(true, true, this);
-    outputGainSlider_.setPopupDisplayEnabled(true, true, this);
+    inputTrimSlider_.setPopupDisplayEnabled(true, false, this);
+    outputGainSlider_.setPopupDisplayEnabled(true, false, this);
+    inputTrimSlider_.setTooltip("Sets the input level driving the module chain (in dB).");
+    outputGainSlider_.setTooltip("Sets the final output trim after the dry/wet mix (in dB).");
     inputTrimSlider_.setDoubleClickReturnValue(true, 0.0);
     outputGainSlider_.setDoubleClickReturnValue(true, 0.0);
     inputTrimLabel_.setJustificationType(juce::Justification::centred);
@@ -151,8 +178,20 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     moduleLeds_[3] = makePowerLed(params::kToneEnabled);
     moduleLeds_[4] = makePowerLed(params::kDynEnabled);
     moduleLeds_[5] = makePowerLed(params::kMovEnabled);
+    moduleLeds_[0].button->setTooltip("Turns the TAPE module ON or OFF.");
+    moduleLeds_[1].button->setTooltip("Turns the SAMPLER module ON or OFF.");
+    moduleLeds_[2].button->setTooltip("Turns the SATURATION module ON or OFF.");
+    moduleLeds_[3].button->setTooltip("Turns the TONE EQ & filter module ON or OFF.");
+    moduleLeds_[4].button->setTooltip("Turns the DYNAMICS compressor module ON or OFF.");
+    moduleLeds_[5].button->setTooltip("Turns the MOVEMENT wow/flutter/drift module ON or OFF.");
 
     // Module micro-displays
+    tapeReelDisplay_.setTooltip("Tape transport status and reel speed animation.");
+    samplerLcdDisplay_.setTooltip("Shows the active sampler engine, bit depth, and sample rate.");
+    tubeGlowDisplay_.setTooltip("Visualizes saturation drive level for the selected analog stage.");
+    eqCurveDisplay_.setTooltip("Interactive EQ curve — drag the LOW, MID, or HIGH nodes vertically to adjust gain.");
+    grMeter_.setTooltip("Shows real-time gain reduction from the DYNAMICS compressor (0 to 20 dB).");
+    movementWaveDisplay_.setTooltip("Visualizes combined wow, flutter, and pitch drift modulation.");
     addAndMakeVisible(tapeReelDisplay_);
     addAndMakeVisible(samplerLcdDisplay_);
     addAndMakeVisible(tubeGlowDisplay_);
@@ -182,6 +221,16 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
         "Analog Punch", "Lo-Fi Tape Print", "Clean Color"
     });
 
+    tapePersCombo_.box->setTooltip("Selects tape machine voicing: clean Studio, warm Vintage, or thick Saturated tape.");
+    tapeSpeedCombo_.box->setTooltip("Sets tape speed (7.5 ips has stronger low bump and softer highs; 30 ips is cleaner).");
+    samplerModelCombo_.box->setTooltip("Chooses the sampler DSP engine: E-mu SP-1200, Akai MPC60, or Akai S950.");
+    samplerQuantCombo_.box->setTooltip("Selects quantization rounding style (Classic, Mid-Rise, Dithered, or Hard Clip).");
+    spOutCombo_.box->setTooltip("SP-1200 output path: Out 1-2 (SSM2044 filter), Out 3-6 (static LPF), or Out 7-8 (raw).");
+    satModelCombo_.box->setTooltip("Selects analog saturation character: Tube, Transformer, Transistor, or Console.");
+    tonePlaceCombo_.box->setTooltip("Places the TONE filters Pre-chain, Post-chain, or Split across the chain.");
+    routingCombo_.box->setTooltip("Selects the signal order of the 6 processing modules.");
+    routingFlow_.setTooltip("Live signal chain — click any module block to toggle it ON or OFF.");
+
     // Interactive click-to-toggle routing flowchart
     routingFlow_.onModuleClicked = [this](int modIdx) {
         static const char* kIds[6] = {
@@ -198,53 +247,55 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
 
     // Module knobs
     // TAPE [0..6]
-    makeKnob(params::kTapeBias, "BIAS");
-    makeKnob(params::kTapeDrive, "DRIVE");
-    makeKnob(params::kTapeLowEmph, "LOW");
-    makeKnob(params::kTapeHighEmph, "HIGH");
-    makeKnob(params::kTapeHarmonics, "HARM");
-    makeKnob(params::kTapeComp, "COMP");
-    makeKnob(params::kTapeMix, "MIX");
+    makeKnob(params::kTapeBias, "BIAS").slider->setTooltip("Shifts magnetic bias to balance headroom, warmth, and even harmonics.");
+    makeKnob(params::kTapeDrive, "DRIVE").slider->setTooltip("Pushes signal harder into tape saturation and soft compression.");
+    makeKnob(params::kTapeLowEmph, "LOW").slider->setTooltip("Controls analog tape head-bump low-frequency weight.");
+    makeKnob(params::kTapeHighEmph, "HIGH").slider->setTooltip("Adjusts high-frequency sheen vs gentle high-end roll-off.");
+    makeKnob(params::kTapeHarmonics, "HARM").slider->setTooltip("Controls the richness of tape-generated harmonic overtones.");
+    makeKnob(params::kTapeComp, "COMP").slider->setTooltip("Adds smooth magnetic tape transient rounding and compression.");
+    makeKnob(params::kTapeMix, "MIX").slider->setTooltip("Parallel dry/wet blend for the TAPE module.");
 
     // SAMPLER [7..10]
-    makeKnob(params::kSamplerBitDepth, "BITS", true);
-    makeKnob(params::kSamplerRateHz, "RATE", true);
-    makeKnob(params::kSamplerRecon, "RECON");
-    makeKnob(params::kSamplerAlias, "ALIAS");
+    makeKnob(params::kSamplerBitDepth, "BITS", true).slider->setTooltip("Sets converter bit depth (lower bits add crunch, noise floor, and grit).");
+    makeKnob(params::kSamplerRateHz, "RATE", true).slider->setTooltip("Sets internal sampling rate (lower rates narrow bandwidth and add aliasing).");
+    makeKnob(params::kSamplerRecon, "RECON").slider->setTooltip("Controls the analog reconstruction filter smoothness (lower = rawer ringing).");
+    makeKnob(params::kSamplerAlias, "ALIAS").slider->setTooltip("Blends in authentic clock aliasing and foldover shimmer.");
 
     // SATURATION [11..15]
-    makeKnob(params::kSatDrive, "DRIVE");
-    makeKnob(params::kSatCharacter, "CHAR");
-    makeKnob(params::kSatEven, "EVEN");
-    makeKnob(params::kSatOdd, "ODD");
-    makeKnob(params::kSatMix, "MIX");
+    makeKnob(params::kSatDrive, "DRIVE").slider->setTooltip("Drives the selected analog saturation stage harder.");
+    makeKnob(params::kSatCharacter, "CHAR").slider->setTooltip("Shapes tone and harmonic bite specific to the selected circuit model.");
+    makeKnob(params::kSatEven, "EVEN").slider->setTooltip("Boosts even-order harmonics for warm, syrupy, tubey thickness.");
+    makeKnob(params::kSatOdd, "ODD").slider->setTooltip("Boosts odd-order harmonics for punch, grit, and aggressive edge.");
+    makeKnob(params::kSatMix, "MIX").slider->setTooltip("Parallel dry/wet blend for the SATURATION module.");
 
     // TONE [16..22]
-    makeKnob(params::kToneLowDb, "LOW");
-    makeKnob(params::kToneMidDb, "MID");
-    makeKnob(params::kToneHighDb, "HIGH");
-    makeKnob(params::kToneHpfHz, "HPF", true);
-    makeKnob(params::kToneLpfHz, "LPF", true);
-    makeKnob(params::kToneLowEmph, "LO EMPH");
-    makeKnob(params::kToneHfSoften, "HF SOFT");
+    makeKnob(params::kToneLowDb, "LOW").slider->setTooltip("Low-band shelving EQ gain (-12 to +12 dB).");
+    makeKnob(params::kToneMidDb, "MID").slider->setTooltip("Mid-band peaking EQ gain (-12 to +12 dB).");
+    makeKnob(params::kToneHighDb, "HIGH").slider->setTooltip("High-band shelving EQ gain (-12 to +12 dB).");
+    makeKnob(params::kToneHpfHz, "HPF", true).slider->setTooltip("High-pass filter cutoff to clear rumble and low-end mud.");
+    makeKnob(params::kToneLpfHz, "LPF", true).slider->setTooltip("Low-pass filter cutoff for warm, dark vintage roll-off.");
+    makeKnob(params::kToneLowEmph, "LO EMPH").slider->setTooltip("Adds extra resonant low-frequency vintage weight.");
+    makeKnob(params::kToneHfSoften, "HF SOFT").slider->setTooltip("Gently rounds off harsh digital highs without sounding muffled.");
 
     // DYNAMICS [23..27]
-    makeKnob(params::kDynComp, "COMP");
-    makeKnob(params::kDynAttackMs, "ATTACK", true);
-    makeKnob(params::kDynReleaseMs, "RELEASE", true);
-    makeKnob(params::kDynDensity, "DENSITY");
-    makeKnob(params::kDynMix, "MIX");
+    makeKnob(params::kDynComp, "COMP").slider->setTooltip("Increases compression depth and punchy transient glue.");
+    makeKnob(params::kDynAttackMs, "ATTACK", true).slider->setTooltip("How fast compression catches transients (slower lets drums snap).");
+    makeKnob(params::kDynReleaseMs, "RELEASE", true).slider->setTooltip("How fast compression recovers between hits.");
+    makeKnob(params::kDynDensity, "DENSITY").slider->setTooltip("Adds soft upward body and thick harmonic glue.");
+    makeKnob(params::kDynMix, "MIX").slider->setTooltip("Parallel dry/wet blend for New York-style drum compression.");
 
     // MOVEMENT [28..34]
-    makeKnob(params::kMovWow, "WOW");
-    makeKnob(params::kMovFlutter, "FLUTTER");
-    makeKnob(params::kMovDrift, "DRIFT");
-    makeKnob(params::kMovNoise, "NOISE");
-    makeKnob(params::kMovClockInstab, "JITTER");
-    makeKnob(params::kMovWidth, "WIDTH");
-    makeKnob(params::kMovSeed, "SEED", true);
+    makeKnob(params::kMovWow, "WOW").slider->setTooltip("Slow, nostalgic turntable/tape pitch drift (kept mono-tight by default).");
+    makeKnob(params::kMovFlutter, "FLUTTER").slider->setTooltip("Faster mechanical tape capstan pitch wobble.");
+    makeKnob(params::kMovDrift, "DRIFT").slider->setTooltip("Subtle, irregular slow analog pitch wandering.");
+    makeKnob(params::kMovNoise, "NOISE").slider->setTooltip("Blends in subtle vinyl/tape floor hiss and atmosphere.");
+    makeKnob(params::kMovClockInstab, "JITTER").slider->setTooltip("Adds subtle clock instability to the SAMPLER engine when active.");
+    makeKnob(params::kMovWidth, "WIDTH").slider->setTooltip("Stereo image width (0.50 keeps wobble mono-tight for hip-hop samples).");
+    makeKnob(params::kMovSeed, "SEED", true).slider->setTooltip("Changes the repeatable randomization pattern for drift and jitter.");
 
     // Bottom utility buttons
+    scaleBtn_.setTooltip("Cycles the plugin window scale (85%, 100%, 115%).");
+    helpBtn_.setTooltip("Opens CRATEWARMER quick tips.");
     scaleBtn_.onClick = [this] {
         scaleMode_ = (scaleMode_ + 1) % 3;
         const float factor = (scaleMode_ == 0) ? 0.85f : (scaleMode_ == 2 ? 1.15f : 1.0f);
@@ -291,7 +342,7 @@ ChonkboxAudioProcessorEditor::MiniKnob& ChonkboxAudioProcessorEditor::makeKnob(c
     auto k = std::make_unique<MiniKnob>();
     k->slider = std::make_unique<juce::Slider>();
     configureKnobBehavior(*k->slider, showTextBox);
-    k->slider->setPopupDisplayEnabled(true, true, this);
+    k->slider->setPopupDisplayEnabled(true, false, this);
     if (auto* p = processor_.getAPVTS().getParameter(paramId))
         k->slider->setDoubleClickReturnValue(true, static_cast<double>(p->convertFrom0to1(p->getDefaultValue())));
 
@@ -428,6 +479,20 @@ void ChonkboxAudioProcessorEditor::timerCallback()
 
     routingFlow_.setState(static_cast<int>(std::lround(apvts.getRawParameterValue(params::kRouting)->load())),
                           moduleEnabledState_);
+
+    // Keep the FX knob tooltip synced to the selected creative FX mode.
+    const int fxMode = juce::jlimit(0, 3, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kMacroFxMode)->load())));
+    if (fxMode != lastFxModeTooltip_)
+    {
+        lastFxModeTooltip_ = fxMode;
+        static const char* kFxTips[4] = {
+            "GHOST: Blends crossfaded reverse swells underneath the live chop (zero-latency, grid-locked).",
+            "RING: Warm sine ring-modulator from slow dusty AM throb to hollow bells and sci-fi overtones.",
+            "WARP: Liquid 4-stage allpass phase smear into a smooth sinusoidal wavefolder.",
+            "SUB: Continuous -1 octave dark vinyl sub-ghost layered underneath the dry beat."
+        };
+        topSliders_[3]->setTooltip(kFxTips[fxMode]);
+    }
 }
 
 void ChonkboxAudioProcessorEditor::paint(juce::Graphics& g)

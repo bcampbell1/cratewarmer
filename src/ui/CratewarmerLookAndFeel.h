@@ -105,5 +105,10 @@ public:
                     const juce::Rectangle<float>& body) override;
 
     juce::Font getSliderPopupFont(juce::Slider&) override;
+
+    juce::Rectangle<int> getTooltipBounds(const juce::String& tipText,
+                                          juce::Point<int> screenPos,
+                                          juce::Rectangle<int> parentArea) override;
+    void drawTooltip(juce::Graphics& g, const juce::String& text, int width, int height) override;
 };
 } // namespace chonkbox::ui

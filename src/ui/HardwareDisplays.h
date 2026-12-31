@@ -8,7 +8,7 @@
 namespace chonkbox::ui
 {
 /** Warm dusty sage-phosphor backlit analog VU meter (-20..+3 dB, red clip zone). */
-class VuMeterComponent final : public juce::Component
+class VuMeterComponent final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit VuMeterComponent(juce::String channelLabel);
@@ -22,7 +22,7 @@ private:
 };
 
 /** Dual vertical stereo peak LED bar meter (phosphor green -> muted amber -> terracotta red). */
-class LedBarMeterComponent final : public juce::Component
+class LedBarMeterComponent final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void setLevels(float peakL, float peakR);
@@ -34,7 +34,7 @@ private:
 };
 
 /** Backlit dusty phosphor green Dynamics Gain Reduction (GR) arc meter (0..20 dB). */
-class GrArcMeterComponent final : public juce::Component
+class GrArcMeterComponent final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void setState(float grDb, bool enabled);
@@ -46,7 +46,7 @@ private:
 };
 
 /** Twin brushed-metal spinning tape reels window for TAPE module. */
-class TapeReelDisplay final : public juce::Component
+class TapeReelDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void advance(bool running, float speedFactor, bool enabled);
@@ -59,7 +59,7 @@ private:
 };
 
 /** Dusty phosphor green dot-matrix CRT/LCD window for SAMPLER module. */
-class SamplerLcdDisplay final : public juce::Component
+class SamplerLcdDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void setState(const juce::String& modelName, float bits, float rateKhz, bool enabled);
@@ -73,7 +73,7 @@ private:
 };
 
 /** Glass vacuum-tube bay for SATURATION module (dim/dark when OFF). */
-class TubeGlowDisplay final : public juce::Component
+class TubeGlowDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void setState(float drive01, int modelIdx, bool enabled);
@@ -89,7 +89,7 @@ private:
  * Interactive phosphor CRT EQ curve for TONE module.
  * Dragging the LOW / MID / HIGH round nodes updates the plugin parameters live!
  */
-class EqCurveDisplay final : public juce::Component
+class EqCurveDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void setState(float lowDb, float midDb, float highDb, float hpfHz, float lpfHz, bool enabled);
@@ -113,7 +113,7 @@ private:
 };
 
 /** Live animated phosphor CRT oscilloscope wave for MOVEMENT module. */
-class MovementWaveDisplay final : public juce::Component
+class MovementWaveDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void advance(float wow, float flutter, float drift, bool enabled);
@@ -131,7 +131,7 @@ private:
  * Interactive full-width routing flowchart mirroring live module ON/OFF states.
  * Clicking any module block toggles that module ON/OFF directly!
  */
-class RoutingFlowDisplay final : public juce::Component
+class RoutingFlowDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void setState(int routingIdx, const std::array<bool, 6>& moduleEnabled);

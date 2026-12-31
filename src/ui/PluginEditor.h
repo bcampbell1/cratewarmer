@@ -125,6 +125,10 @@ private:
     // Full Preset Browser overlay
     std::unique_ptr<ui::PresetBrowserOverlay> presetOverlay_;
 
+    // Hover helper text window (parented inside the editor for clean DAW compatibility)
+    juce::TooltipWindow tooltipWindow_{ this, 380 };
+    int lastFxModeTooltip_ = -1;
+
     // Cached panel geometry
     juce::Rectangle<float> upperStripBounds_;
     std::array<juce::Rectangle<float>, 6> moduleBounds_{};

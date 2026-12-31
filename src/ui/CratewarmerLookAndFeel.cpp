@@ -471,4 +471,44 @@ juce::Font CratewarmerLookAndFeel::getSliderPopupFont(juce::Slider&)
 {
     return makeRetroFont(10.0f, true);
 }
+
+juce::Rectangle<int> CratewarmerLookAndFeel::getTooltipBounds(const juce::String& tipText,
+                                                              juce::Point<int> screenPos,
+                                                              juce::Rectangle<int> parentArea)
+{
+    const auto font = makeRetroFont(10.5f, false);
+    const int maxW = 280;
+    juce::AttributedString s;
+    s.setJustification(juce::Justification::centredLeft);
+    s.append(tipText, font, Palette::kIvory);
+
+    juce::TextLayout tl;
+    tl.createLayout(s, static_cast<float>(maxW));
+
+    const int w = std::min(maxW, static_cast<int>(std::ceil(tl.getWidth()))) + 18;
+    const int h = static_cast<int>(std::ceil(tl.getHeight())) + 12;
+
+    return juce::Rectangle<int>(screenPos.x + 12, screenPos.y + 18, w, h)
+        .constrainedWithin(parentArea.reduced(4));
+}
+
+void CratewarmerLookAndFeel::drawTooltip(juce::Graphics& g,
+                                         const juce::String& text,
+                                         int width,
+                                         int height)
+{
+    const auto bounds = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
+    g.setColour(juce::Colour(0xf20a130d));
+    g.fillRoundedRectangle(bounds, 3.0f);
+    g.setColour(Palette::kPhosphor.withAlpha(0.9f));
+    g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
+
+    juce::AttributedString s;
+    s.setJustification(juce::Justification::centredLeft);
+    s.append(text, makeRetroFont(10.5f, false), Palette::kIvory);
+
+    juce::TextLayout tl;
+    tl.createLayout(s, static_cast<float>(width - 16));
+    tl.draw(g, bounds.reduced(8.0f, 5.0f));
+}
 } // namespace chonkbox::ui
