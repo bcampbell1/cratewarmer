@@ -5,7 +5,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 /**
  * Zero-delay-feedback (TPT) 1-pole filter in double precision.
@@ -348,4 +348,4 @@ private:
     double x1_ = 0.0;
     double y1_ = 0.0;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

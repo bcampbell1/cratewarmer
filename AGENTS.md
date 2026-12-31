@@ -1,4 +1,4 @@
-# CHONKBOX — Project Instructions
+# CRATEWARMER — Project Instructions
 
 ## 1. PRODUCT IDENTITY
 
@@ -19,7 +19,7 @@ sample-based music production and sound design.
 
 ## 2. PRODUCT VISION
 
-CHONKBOX is a professional audio effect
+CRATEWARMER is a professional audio effect
 plugin inspired by classic hardware samplers,
 analog tape machines and vintage studio
 processing equipment.
@@ -260,7 +260,7 @@ explicit approval.
 
 Do not delete or overwrite user reference files.
 
-Do not modify files outside the CHONKBOX
+Do not modify files outside the CRATEWARMER
 project without approval.
 
 Do not make commercial licensing or

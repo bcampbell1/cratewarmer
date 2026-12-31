@@ -4,7 +4,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 /**
  * Double-precision Direct Form II Transposed biquad filter (RBJ Audio EQ Cookbook).
@@ -113,4 +113,4 @@ private:
     double a1_ = 0.0, a2_ = 0.0;
     double z1_ = 0.0, z2_ = 0.0;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

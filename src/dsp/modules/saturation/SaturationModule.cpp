@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 void SaturationModule::prepare(double sampleRate)
 {
@@ -166,4 +166,4 @@ float SaturationModule::processSample(int channel, float input) noexcept
     const double out = static_cast<double>(safeIn) + static_cast<double>(active) * (mixed - static_cast<double>(safeIn));
     return sanitizeSample(static_cast<float>(out));
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

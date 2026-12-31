@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 inline constexpr float kMinGainDb = -60.0f;
 inline constexpr float kMaxGainDb = 24.0f;
@@ -36,4 +36,4 @@ inline constexpr float kSilenceFloorDb = -100.0f;
         return kSilenceFloorDb;
     return std::max(kSilenceFloorDb, 20.0f * std::log10(linear));
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

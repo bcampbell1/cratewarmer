@@ -5,7 +5,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 void SamplerModule::prepare(double hostSampleRate)
 {
@@ -101,4 +101,4 @@ void SamplerModule::processBuffer(float* const* channelData, int numChannels, in
             --crossfadeRemaining_;
     }
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

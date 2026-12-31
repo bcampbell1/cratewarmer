@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 struct MovementParams
 {
@@ -75,4 +75,4 @@ private:
     ParameterSmoother widthSmooth_{};
     ParameterSmoother activeSmooth_{};
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

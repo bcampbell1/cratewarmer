@@ -5,7 +5,7 @@
 #include <array>
 #include <functional>
 
-namespace chonkbox::ui
+namespace cratewarmer::ui
 {
 /** Warm dusty sage-phosphor backlit analog VU meter (-20..+3 dB, red clip zone). */
 class VuMeterComponent final : public juce::Component, public juce::SettableTooltipClient
@@ -146,4 +146,4 @@ private:
     std::array<juce::Rectangle<float>, 6> chipBounds_{};
     std::array<int, 6> chipOrder_{ 0, 1, 2, 3, 4, 5 };
 };
-} // namespace chonkbox::ui
+} // namespace cratewarmer::ui

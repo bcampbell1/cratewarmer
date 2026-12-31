@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 /**
  * Real-time safe one-pole exponential parameter smoother.
@@ -77,4 +77,4 @@ private:
     float current_ = 0.0f;
     float target_ = 0.0f;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

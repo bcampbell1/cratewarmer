@@ -1,19 +1,19 @@
 #pragma once
 
-#include "dsp/engine/ChonkboxEngine.h"
+#include "dsp/engine/CratewarmerEngine.h"
 #include "plugin/PresetManager.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <atomic>
 
-namespace chonkbox
+namespace cratewarmer
 {
-class ChonkboxAudioProcessor final : public juce::AudioProcessor
+class CratewarmerAudioProcessor final : public juce::AudioProcessor
 {
 public:
-    ChonkboxAudioProcessor();
-    ~ChonkboxAudioProcessor() override = default;
+    CratewarmerAudioProcessor();
+    ~CratewarmerAudioProcessor() override = default;
 
     void prepareToPlay(double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
@@ -142,13 +142,13 @@ private:
     std::atomic<float>* movWidthParam_ = nullptr;
     std::atomic<float>* movSeedParam_ = nullptr;
 
-    dsp::ChonkboxEngine engine_;
+    dsp::CratewarmerEngine engine_;
     PresetManager presetManager_;
 
     juce::ValueTree slotAState_;
     juce::ValueTree slotBState_;
     bool slotBActive_ = false;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChonkboxAudioProcessor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CratewarmerAudioProcessor)
 };
-} // namespace chonkbox
+} // namespace cratewarmer

@@ -3,7 +3,7 @@
 #include <array>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 /**
  * Exact 2x polyphase halfband IIR allpass oversampler (HIIR-style topology).
@@ -84,4 +84,4 @@ private:
     std::array<Allpass2, 2> downB_{};
     double downPrev_ = 0.0;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

@@ -2,5 +2,5 @@
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
 {
-    return new chonkbox::ChonkboxAudioProcessor();
+    return new cratewarmer::CratewarmerAudioProcessor();
 }

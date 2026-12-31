@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-namespace chonkbox
+namespace cratewarmer
 {
 namespace
 {
@@ -21,7 +21,7 @@ void configureKnobBehavior(juce::Slider& s, bool showText)
 }
 } // namespace
 
-ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcessor& proc)
+CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudioProcessor& proc)
     : AudioProcessorEditor(&proc), processor_(proc)
 {
     setLookAndFeel(&lookAndFeel_);
@@ -329,13 +329,13 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     startTimerHz(30);
 }
 
-ChonkboxAudioProcessorEditor::~ChonkboxAudioProcessorEditor()
+CratewarmerAudioProcessorEditor::~CratewarmerAudioProcessorEditor()
 {
     stopTimer();
     setLookAndFeel(nullptr);
 }
 
-ChonkboxAudioProcessorEditor::MiniKnob& ChonkboxAudioProcessorEditor::makeKnob(const char* paramId,
+CratewarmerAudioProcessorEditor::MiniKnob& CratewarmerAudioProcessorEditor::makeKnob(const char* paramId,
                                                                                const juce::String& title,
                                                                                bool showTextBox)
 {
@@ -358,7 +358,7 @@ ChonkboxAudioProcessorEditor::MiniKnob& ChonkboxAudioProcessorEditor::makeKnob(c
     return *moduleKnobs_.back();
 }
 
-ChonkboxAudioProcessorEditor::ComboItem ChonkboxAudioProcessorEditor::makeCombo(const char* paramId,
+CratewarmerAudioProcessorEditor::ComboItem CratewarmerAudioProcessorEditor::makeCombo(const char* paramId,
                                                                                  const juce::StringArray& items)
 {
     ComboItem item;
@@ -371,7 +371,7 @@ ChonkboxAudioProcessorEditor::ComboItem ChonkboxAudioProcessorEditor::makeCombo(
     return item;
 }
 
-ChonkboxAudioProcessorEditor::PowerLed ChonkboxAudioProcessorEditor::makePowerLed(const char* paramId)
+CratewarmerAudioProcessorEditor::PowerLed CratewarmerAudioProcessorEditor::makePowerLed(const char* paramId)
 {
     PowerLed led;
     led.button = std::make_unique<juce::ToggleButton>();
@@ -382,18 +382,18 @@ ChonkboxAudioProcessorEditor::PowerLed ChonkboxAudioProcessorEditor::makePowerLe
     return led;
 }
 
-void ChonkboxAudioProcessorEditor::placeKnob(MiniKnob& k, int x, int y, int w, int h)
+void CratewarmerAudioProcessorEditor::placeKnob(MiniKnob& k, int x, int y, int w, int h)
 {
     k.label->setBounds(x, y, w, 12);
     k.slider->setBounds(x, y + 11, w, h - 11);
 }
 
-void ChonkboxAudioProcessorEditor::updatePresetLabel()
+void CratewarmerAudioProcessorEditor::updatePresetLabel()
 {
     presetDisplayBtn_.setButtonText(processor_.getPresetManager().getCurrentName());
 }
 
-void ChonkboxAudioProcessorEditor::togglePresetBrowser(bool show)
+void CratewarmerAudioProcessorEditor::togglePresetBrowser(bool show)
 {
     if (!presetOverlay_)
         return;
@@ -406,7 +406,7 @@ void ChonkboxAudioProcessorEditor::togglePresetBrowser(bool show)
     presetOverlay_->setVisible(show);
 }
 
-void ChonkboxAudioProcessorEditor::timerCallback()
+void CratewarmerAudioProcessorEditor::timerCallback()
 {
     const auto meters = processor_.getMeters();
     vuL_.setLevel(meters.vuL);
@@ -495,7 +495,7 @@ void ChonkboxAudioProcessorEditor::timerCallback()
     }
 }
 
-void ChonkboxAudioProcessorEditor::paint(juce::Graphics& g)
+void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(ui::Palette::kChassisDark);
 
@@ -548,7 +548,7 @@ void ChonkboxAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawText("ROUTING", 24, 567, 68, 22, juce::Justification::centredLeft, false);
 }
 
-void ChonkboxAudioProcessorEditor::resized()
+void CratewarmerAudioProcessorEditor::resized()
 {
     // Top bar
     prevPresetBtn_.setBounds(342, 17, 26, 26);
@@ -715,4 +715,4 @@ void ChonkboxAudioProcessorEditor::resized()
     if (presetOverlay_)
         presetOverlay_->setBounds(getLocalBounds());
 }
-} // namespace chonkbox
+} // namespace cratewarmer

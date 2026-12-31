@@ -3,7 +3,7 @@
 
 #include <cmath>
 
-namespace chonkbox::ui
+namespace cratewarmer::ui
 {
 namespace
 {
@@ -603,4 +603,4 @@ void RoutingFlowDisplay::paint(juce::Graphics& g)
         x += chipW + gap;
     }
 }
-} // namespace chonkbox::ui
+} // namespace cratewarmer::ui

@@ -11,9 +11,9 @@
 #include <memory>
 #include <vector>
 
-namespace chonkbox
+namespace cratewarmer
 {
-class ChonkboxAudioProcessor;
+class CratewarmerAudioProcessor;
 
 /**
  * Refined dusty phosphor green 1988 drum-sampler UI for CRATEWARMER (by Crates).
@@ -24,12 +24,12 @@ class ChonkboxAudioProcessor;
  * - Full Preset Browser overlay with category sidebar & live search.
  * - Interactive TONE EQ nodes & click-to-toggle ROUTING strip.
  */
-class ChonkboxAudioProcessorEditor final : public juce::AudioProcessorEditor,
+class CratewarmerAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                            private juce::Timer
 {
 public:
-    explicit ChonkboxAudioProcessorEditor(ChonkboxAudioProcessor& proc);
-    ~ChonkboxAudioProcessorEditor() override;
+    explicit CratewarmerAudioProcessorEditor(CratewarmerAudioProcessor& proc);
+    ~CratewarmerAudioProcessorEditor() override;
 
     void paint(juce::Graphics& g) override;
     void resized() override;
@@ -62,7 +62,7 @@ private:
     void togglePresetBrowser(bool show);
     void timerCallback() override;
 
-    ChonkboxAudioProcessor& processor_;
+    CratewarmerAudioProcessor& processor_;
     ui::CratewarmerLookAndFeel lookAndFeel_;
     juce::Image steelTexture_;
 
@@ -134,6 +134,6 @@ private:
     std::array<juce::Rectangle<float>, 6> moduleBounds_{};
     juce::Rectangle<float> bottomBarBounds_;
 
-    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChonkboxAudioProcessorEditor)
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(CratewarmerAudioProcessorEditor)
 };
-} // namespace chonkbox
+} // namespace cratewarmer

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 void DynamicsModule::prepare(double sampleRate)
 {
@@ -132,4 +132,4 @@ void DynamicsModule::processFrame(float* const* channelData, int numChannels, in
         channelData[ch][sampleIndex] = sanitizeSample(static_cast<float>(out));
     }
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

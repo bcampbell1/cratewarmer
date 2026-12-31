@@ -1,4 +1,4 @@
-#include "dsp/engine/ChonkboxEngine.h"
+#include "dsp/engine/CratewarmerEngine.h"
 #include "plugin/ParameterIDs.h"
 #include "plugin/PluginProcessor.h"
 
@@ -10,7 +10,7 @@
 #include <vector>
 
 using Catch::Approx;
-using namespace chonkbox::dsp;
+using namespace cratewarmer::dsp;
 
 namespace
 {
@@ -26,9 +26,9 @@ double rmsDiff(const std::vector<float>& a, const std::vector<float>& b)
     return std::sqrt(sumSq / static_cast<double>(n));
 }
 
-std::vector<float> renderEngine(ChonkboxEngine::Params p, int numSamples = 2048)
+std::vector<float> renderEngine(CratewarmerEngine::Params p, int numSamples = 2048)
 {
-    ChonkboxEngine engine;
+    CratewarmerEngine engine;
     engine.prepare(48000.0, numSamples, 2);
     engine.setParams(p);
     engine.reset();
@@ -51,7 +51,7 @@ std::vector<float> renderEngine(ChonkboxEngine::Params p, int numSamples = 2048)
 
 TEST_CASE("All 6 curated signal routings produce finite, distinct audio when modules enabled", "[dsp][routing]")
 {
-    ChonkboxEngine::Params base;
+    CratewarmerEngine::Params base;
     base.tape.enabled = true;
     base.tape.drive = 0.55f;
     base.sampler.enabled = true;
@@ -82,7 +82,7 @@ TEST_CASE("All 6 curated signal routings produce finite, distinct audio when mod
 
 TEST_CASE("INIT-Clean processor loads transparent with all 6 modules OFF", "[integration][init]")
 {
-    chonkbox::ChonkboxAudioProcessor processor;
+    cratewarmer::CratewarmerAudioProcessor processor;
     processor.prepareToPlay(48000.0, 256);
 
     juce::AudioBuffer<float> buf(2, 256);
@@ -106,7 +106,7 @@ TEST_CASE("INIT-Clean processor loads transparent with all 6 modules OFF", "[int
 
 TEST_CASE("Global post-chain controls work even when all 6 modules are OFF", "[dsp][post]")
 {
-    ChonkboxEngine::Params base;
+    CratewarmerEngine::Params base;
     base.tape.enabled = false;
     base.sampler.enabled = false;
     base.saturation.enabled = false;
@@ -116,7 +116,7 @@ TEST_CASE("Global post-chain controls work even when all 6 modules are OFF", "[d
 
     const auto clean = renderEngine(base);
 
-    ChonkboxEngine::Params warm = base;
+    CratewarmerEngine::Params warm = base;
     warm.macros.warmth = 0.85f;
     warm.macros.weight = 0.75f;
     const auto warmOut = renderEngine(warm);
@@ -128,7 +128,7 @@ TEST_CASE("Global post-chain controls work even when all 6 modules are OFF", "[d
     size_t mIdx = 0;
     for (PostFxMode mode : { PostFxMode::Ghost, PostFxMode::Ring, PostFxMode::Warp, PostFxMode::Sub })
     {
-        ChonkboxEngine::Params fxP = base;
+        CratewarmerEngine::Params fxP = base;
         fxP.macros.crunch = 0.25f;
         fxP.macros.fxMode = mode;
         fxP.macros.fxAmount = 0.65f;
@@ -149,9 +149,9 @@ TEST_CASE("Global post-chain controls work even when all 6 modules are OFF", "[d
     // Verify all 4 creative FX modes keep mono center image tight (no stereo widening).
     for (PostFxMode mode : { PostFxMode::Ghost, PostFxMode::Ring, PostFxMode::Warp, PostFxMode::Sub })
     {
-        ChonkboxEngine engine;
+        CratewarmerEngine engine;
         engine.prepare(48000.0, 2048, 2);
-        ChonkboxEngine::Params fxP = base;
+        CratewarmerEngine::Params fxP = base;
         fxP.macros.fxMode = mode;
         fxP.macros.fxAmount = 0.70f;
         engine.setParams(fxP);
@@ -194,7 +194,7 @@ TEST_CASE("Movement wow/flutter keeps mono center image tight at neutral width",
 
 TEST_CASE("VU and Peak metering track silence and sine input", "[dsp][metering]")
 {
-    ChonkboxEngine engine;
+    CratewarmerEngine engine;
     engine.prepare(48000.0, 512, 2);
 
     std::vector<float> zeroL(512, 0.0f), zeroR(512, 0.0f);
@@ -216,7 +216,7 @@ TEST_CASE("VU and Peak metering track silence and sine input", "[dsp][metering]"
 
 TEST_CASE("All 12 rebuilt factory presets load cleanly and process finite audio", "[integration][presets]")
 {
-    chonkbox::ChonkboxAudioProcessor processor;
+    cratewarmer::CratewarmerAudioProcessor processor;
     processor.prepareToPlay(48000.0, 256);
 
     const int numPrograms = processor.getNumPrograms();

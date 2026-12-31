@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 namespace
 {
@@ -181,4 +181,4 @@ float ToneModule::processPost(int channel, float input) noexcept
     y = applyEqStage(ch, y);
     return sanitizeSample(static_cast<float>(y));
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

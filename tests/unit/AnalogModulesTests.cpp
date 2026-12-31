@@ -13,7 +13,7 @@
 #include <vector>
 
 using Catch::Approx;
-using namespace chonkbox::dsp;
+using namespace cratewarmer::dsp;
 
 namespace
 {

@@ -7,7 +7,7 @@
 
 #include <array>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 enum class TapePersonality
 {
@@ -99,4 +99,4 @@ private:
     ParameterSmoother activeSmooth_{};
     int filterUpdateCounter_ = 0;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

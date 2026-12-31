@@ -8,7 +8,7 @@
 #include <memory>
 #include <vector>
 
-namespace chonkbox::ui
+namespace cratewarmer::ui
 {
 /**
  * Full browsable dusty phosphor green CRT Preset Browser overlay.
@@ -46,4 +46,4 @@ private:
     std::vector<std::unique_ptr<juce::TextButton>> categoryButtons_;
     juce::ListBox listBox_;
 };
-} // namespace chonkbox::ui
+} // namespace cratewarmer::ui

@@ -1,4 +1,4 @@
-# CHONKBOX — Technical Research & Sources
+# CRATEWARMER — Technical Research & Sources
 
 > **Methodology:** Every technical claim is tagged as:
 > - **[Verified]** — Confirmed in official manuals, manufacturer documentation, datasheets, service docs, or authoritative engineering papers.
@@ -57,7 +57,7 @@
 | Qualitative Advantage | Non-linear companding gives quiet passages lower quantization noise than standard linear 12-bit while preserving punchy 12-bit dynamic texture on loud signals | **[Verified]** |
 
 ### Conflicting Claims Flagged
-- **Important Contradiction Caught:** Some third-party blogs and plugin reviews incorrectly describe the MPC60 as "true 12-bit linear." Official **Roger Linn Design** documentation and the **Akai MPC60 Operator's Manual** directly contradict this and state **proprietary 12-bit non-linear format** at 40 kHz using 16-bit conversion stages. CHONKBOX follows the primary documentation.
+- **Important Contradiction Caught:** Some third-party blogs and plugin reviews incorrectly describe the MPC60 as "true 12-bit linear." Official **Roger Linn Design** documentation and the **Akai MPC60 Operator's Manual** directly contradict this and state **proprietary 12-bit non-linear format** at 40 kHz using 16-bit conversion stages. CRATEWARMER follows the primary documentation.
 
 ### Gaps / Open Verification Items
 - **Exact bit-level companding law** (exact exponent/mantissa bit split, thresholds, and rounding/expansion table) is proprietary and **not yet confirmed** from primary ROM/firmware disassembly or measured hardware sweeps. Must be modeled as a transparent, documented approximation (`IMPC60CompanderCurve`) until verified.
@@ -118,7 +118,7 @@
 
 ## 4. Analog DSP & Virtual Analog References
 
-| Topic | Source | Relevance to CHONKBOX |
+| Topic | Source | Relevance to CRATEWARMER |
 | --- | --- | --- |
 | **Virtual Analog Filters (TPT / ZDF)** | Vadim Zavalishin, *The Art of VA Filter Design* (Rev 2.1.2): https://www.discodsp.net/VAFilterDesign_2.1.2.pdf | Core topology for **SSM2044 4-pole**, **S950 6th-order Butterworth**, and **Tone EQ/HPF/LPF** — click-free, zero-delay feedback under modulation |
 | **Companion Math Material** | Vadim Zavalishin GitHub: https://github.com/vadim-za/math-intuition-book | Supporting intuition for filter stability & bilinear/TPT transforms |
@@ -131,7 +131,7 @@
 
 ### JUCE 8
 - **Minimum CMake:** `3.22` (verified via official JUCE 8 GitHub repo).
-- **Minimum C++ Standard:** `C++17` (CHONKBOX targets **`C++20`**).
+- **Minimum C++ Standard:** `C++17` (CRATEWARMER targets **`C++20`**).
 - **Minimum Xcode Toolchain:** `Xcode 12.4` officially listed by JUCE 8; this machine now has **Xcode `16.2` (Apple clang `16.0.0`, `MacOSX15.2.sdk`)** active.
 - **macOS Architecture:** Native `arm64` Apple Silicon and Universal Binary (`arm64;x86_64`) fully supported via `CMAKE_OSX_ARCHITECTURES`.
 - **Linker Caveat (Xcode 15+):** If targeting older macOS deployment targets (e.g., `10.13`), `-Wl,-ld_classic` may be required; for Apple Silicon-first macOS 12+/13+ targets this is typically unnecessary.

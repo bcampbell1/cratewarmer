@@ -1,6 +1,6 @@
 #pragma once
 
-namespace chonkbox::params
+namespace cratewarmer::params
 {
 // Global
 inline constexpr const char* kInputGainDb = "input_gain_db";
@@ -77,4 +77,4 @@ inline constexpr const char* kMovNoise = "mov_noise";
 inline constexpr const char* kMovClockInstab = "mov_clock_instab";
 inline constexpr const char* kMovWidth = "mov_width";
 inline constexpr const char* kMovSeed = "mov_seed";
-} // namespace chonkbox::params
+} // namespace cratewarmer::params

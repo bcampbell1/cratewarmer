@@ -1,4 +1,4 @@
-# CHONKBOX — DSP Specification
+# CRATEWARMER — DSP Specification
 
 > **Status:** Architecture & Research-Backed Design Spec (Phase 0)
 > **Principle:** Separate **verified hardware facts** from **design assumptions** and **creative approximations**. Never claim exact hardware emulation without measured hardware validation.
@@ -94,7 +94,7 @@ Rather than a complex modular patchbay, v1.0 exposes a small curated set of musi
 - Steep ~18 kHz LC anti-aliasing and reconstruction filters (`258BLR-5326N`).
 
 **Critical Verification Note:**
-The **exact bit-for-bit lookup/companding table** used in the MPC60 firmware/hardware ROM is **not verified** in public primary sources obtained so far (see [RESEARCH.md](file:///Users/bcampbellcraven/Development/CHONKBOX/docs/RESEARCH.md) §2.2). We MUST NOT claim exact bit-identical Akai companding without either schematic/ROM verification or measured hardware transfer sweeps.
+The **exact bit-for-bit lookup/companding table** used in the MPC60 firmware/hardware ROM is **not verified** in public primary sources obtained so far (see [RESEARCH.md](RESEARCH.md) §2.2). We MUST NOT claim exact bit-identical Akai companding without either schematic/ROM verification or measured hardware transfer sweeps.
 
 **DSP Pipeline:**
 1. **Input Pre-Filter (`18 kHz` LC Model):** High-order elliptic/Chebyshev-inspired passive LC anti-alias roll-off (gentle passband ripple < 0.2 dB optional, steep stopband > 18 kHz; `[Approximation of 258BLR-5326N]` pending measured response).

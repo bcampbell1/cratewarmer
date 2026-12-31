@@ -2,7 +2,7 @@
 
 #include "dsp/core/ParameterSmoother.h"
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 /**
  * Phase 1 real-time safe pass-through engine.
@@ -45,4 +45,4 @@ private:
     int maxChannels_ = 0;
     int maxBlockSize_ = 0;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

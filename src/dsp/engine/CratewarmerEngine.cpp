@@ -1,11 +1,11 @@
-#include "dsp/engine/ChonkboxEngine.h"
+#include "dsp/engine/CratewarmerEngine.h"
 #include "dsp/core/Safety.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 namespace
 {
@@ -21,7 +21,7 @@ constexpr std::array<Order, 6> kRoutingOrders{ {
 } };
 } // namespace
 
-void ChonkboxEngine::prepare(double sampleRate, int maxBlockSize, int maxChannels)
+void CratewarmerEngine::prepare(double sampleRate, int maxBlockSize, int maxChannels)
 {
     sampleRate_ = std::max(1.0, sampleRate);
     maxBlockSize_ = std::max(0, maxBlockSize);
@@ -48,7 +48,7 @@ void ChonkboxEngine::prepare(double sampleRate, int maxBlockSize, int maxChannel
     reset();
 }
 
-void ChonkboxEngine::reset() noexcept
+void CratewarmerEngine::reset() noexcept
 {
     const float clampedIn = clampValue(currentParams_.inputGainDb, kMinGainDb, kMaxGainDb);
     const float clampedOut = clampValue(currentParams_.outputGainDb, kMinGainDb, kMaxGainDb);
@@ -81,7 +81,7 @@ void ChonkboxEngine::reset() noexcept
     globalPost_.reset();
 }
 
-void ChonkboxEngine::setParams(const Params& params) noexcept
+void CratewarmerEngine::setParams(const Params& params) noexcept
 {
     currentParams_ = params;
 
@@ -122,7 +122,7 @@ void ChonkboxEngine::setParams(const Params& params) noexcept
     globalPost_.setParams(post);
 }
 
-void ChonkboxEngine::processSlot(ModuleSlot slot, std::array<float, 2>& frame, int numChannels) noexcept
+void CratewarmerEngine::processSlot(ModuleSlot slot, std::array<float, 2>& frame, int numChannels) noexcept
 {
     switch (slot)
     {
@@ -165,7 +165,7 @@ void ChonkboxEngine::processSlot(ModuleSlot slot, std::array<float, 2>& frame, i
     }
 }
 
-void ChonkboxEngine::process(float* const* channelData, int numChannels, int numSamples) noexcept
+void CratewarmerEngine::process(float* const* channelData, int numChannels, int numSamples) noexcept
 {
     if (!prepared_ || channelData == nullptr || numChannels <= 0 || numSamples <= 0)
         return;
@@ -246,4 +246,4 @@ void ChonkboxEngine::process(float* const* channelData, int numChannels, int num
     vuL_.store(static_cast<float>(vuStateL_), std::memory_order_relaxed);
     vuR_.store(static_cast<float>(vuStateR_), std::memory_order_relaxed);
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

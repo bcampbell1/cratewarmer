@@ -6,7 +6,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 namespace
 {
@@ -383,4 +383,4 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
         frame[idx] = sanitizeSample(static_cast<float>(dcBlockers_[idx].process(s)));
     }
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 void SP1200Engine::prepare(double hostSampleRate)
 {
@@ -112,4 +112,4 @@ float SP1200Engine::processSample(int channel, float input) noexcept
     const double blended = static_cast<double>(rawZoh) + static_cast<double>(recon) * (filteredOut - static_cast<double>(rawZoh));
     return sanitizeSample(static_cast<float>(dcBlockers_[ch].process(blended)));
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

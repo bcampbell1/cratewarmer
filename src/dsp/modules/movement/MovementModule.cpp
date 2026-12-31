@@ -6,7 +6,7 @@
 #include <cmath>
 #include <numbers>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 namespace
 {
@@ -254,4 +254,4 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
 
     writePos_ = (writePos_ + 1) & delayMask_;
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

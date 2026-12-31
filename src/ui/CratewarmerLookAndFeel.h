@@ -2,7 +2,7 @@
 
 #include <juce_gui_basics/juce_gui_basics.h>
 
-namespace chonkbox::ui
+namespace cratewarmer::ui
 {
 namespace Palette
 {
@@ -111,4 +111,4 @@ public:
                                           juce::Rectangle<int> parentArea) override;
     void drawTooltip(juce::Graphics& g, const juce::String& text, int width, int height) override;
 };
-} // namespace chonkbox::ui
+} // namespace cratewarmer::ui

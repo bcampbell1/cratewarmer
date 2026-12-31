@@ -3,7 +3,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace chonkbox::ui
+namespace cratewarmer::ui
 {
 namespace
 {
@@ -511,4 +511,4 @@ void CratewarmerLookAndFeel::drawTooltip(juce::Graphics& g,
     tl.createLayout(s, static_cast<float>(width - 16));
     tl.draw(g, bounds.reduced(8.0f, 5.0f));
 }
-} // namespace chonkbox::ui
+} // namespace cratewarmer::ui

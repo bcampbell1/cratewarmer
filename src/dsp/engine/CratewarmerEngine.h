@@ -12,7 +12,7 @@
 #include <array>
 #include <atomic>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 enum class RoutingConfig
 {
@@ -52,7 +52,7 @@ struct MeterSnapshot
  *   WEIGHT, TONE) is ALWAYS active and completely independent of module bypasses!
  * - Zero heap allocations in process(), zero latency.
  */
-class ChonkboxEngine
+class CratewarmerEngine
 {
 public:
     struct Params
@@ -148,4 +148,4 @@ private:
     std::atomic<float> vuL_{ 0.0f };
     std::atomic<float> vuR_{ 0.0f };
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

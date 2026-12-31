@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 enum class QuantizationMode
 {
@@ -148,4 +148,4 @@ public:
     // Unused helper keeps warning clean if callers check norm later.
     [[maybe_unused]] static float unusedHelper() noexcept { return 0.0f; }
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

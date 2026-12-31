@@ -5,7 +5,7 @@
 #include <utility>
 #include <vector>
 
-namespace chonkbox
+namespace cratewarmer
 {
 struct PresetEntry
 {
@@ -54,4 +54,4 @@ private:
     std::vector<PresetEntry> presets_;
     int currentIndex_ = 0;
 };
-} // namespace chonkbox
+} // namespace cratewarmer

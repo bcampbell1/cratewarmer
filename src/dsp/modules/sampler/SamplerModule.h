@@ -4,7 +4,7 @@
 #include "dsp/modules/sampler/S950Engine.h"
 #include "dsp/modules/sampler/SP1200Engine.h"
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 enum class SamplerModel
 {
@@ -50,4 +50,4 @@ private:
     MPC60Engine mpc60_;
     S950Engine s950_;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

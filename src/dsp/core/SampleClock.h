@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 /**
  * Fractional sample-and-hold clock accumulator.
@@ -42,4 +42,4 @@ private:
     double hostSampleRate_ = 48000.0;
     double phase_ = 1.0;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

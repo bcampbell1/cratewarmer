@@ -1,7 +1,7 @@
 #include "ui/PresetBrowserOverlay.h"
 #include "ui/CratewarmerLookAndFeel.h"
 
-namespace chonkbox::ui
+namespace cratewarmer::ui
 {
 PresetBrowserOverlay::PresetBrowserOverlay(PresetManager& presetManager)
     : presetManager_(presetManager)
@@ -193,4 +193,4 @@ void PresetBrowserOverlay::resized()
     // Right preset list
     listBox_.setBounds(dx + 162, dy + 56, dw - 178, dh - 72);
 }
-} // namespace chonkbox::ui
+} // namespace cratewarmer::ui

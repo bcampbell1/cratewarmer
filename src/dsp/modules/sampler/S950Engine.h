@@ -8,7 +8,7 @@
 #include <array>
 #include <cstdint>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 /**
  * Akai S950 inspired sampler DSP architecture.
@@ -45,4 +45,4 @@ private:
     std::array<DcBlocker, kMaxChannels> dcBlockers_{};
     std::array<uint64_t, kMaxChannels> rngStates_{ 0x950a9501ULL, 0x950a9502ULL };
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

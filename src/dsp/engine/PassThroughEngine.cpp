@@ -3,7 +3,7 @@
 
 #include <algorithm>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 void PassThroughEngine::prepare(double sampleRate, int maxBlockSize, int maxChannels)
 {
@@ -73,4 +73,4 @@ void PassThroughEngine::process(float* const* channelData, int numChannels, int 
         }
     }
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

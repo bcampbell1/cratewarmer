@@ -8,7 +8,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 enum class PostFxMode
 {
@@ -102,4 +102,4 @@ private:
     ParameterSmoother toneSmooth_{};
     int filterCounter_ = 0;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

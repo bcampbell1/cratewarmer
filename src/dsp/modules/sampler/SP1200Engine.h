@@ -7,7 +7,7 @@
 #include <array>
 #include <cstdint>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 enum class Sp1200OutputMode
 {
@@ -64,4 +64,4 @@ private:
     std::array<DcBlocker, kMaxChannels> dcBlockers_{};
     std::array<uint64_t, kMaxChannels> rngStates_{ 0x51a12001ULL, 0x51a12002ULL };
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

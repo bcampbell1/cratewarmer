@@ -1,4 +1,4 @@
-# CHONKBOX — Development Plan
+# CRATEWARMER — Development Plan
 
 > **Status:** Planning Document (Phase 0 Complete — Awaiting Approval for Phase 1)
 > **Rule:** Never attempt to build the full product in one task. Every phase requires build, automated testing, manual review, and sign-off before advancing.
@@ -23,7 +23,7 @@ Do **not** install software or change system settings until approved:
 1. ~~**Free Disk Space:**~~ **Done** — `34 GiB` free on `/System/Volumes/Data` after Xcode 16.2 install.
 2. ~~**Update Compiler / Xcode Toolchain:**~~ **Done** — Xcode `16.2` (`16C5032a`), Apple clang `16.0.0`, and `MacOSX15.2.sdk` active.
 3. **Install / Vendor Dependencies:**
-   - **JUCE 8** (pinned release tag via Git submodule or `external/JUCE` — kept inside `CHONKBOX` directory).
+   - **JUCE 8** (pinned release tag via Git submodule or `external/JUCE` — kept inside `CRATEWARMER` directory).
    - **Catch2 v3** (pinned release tag for unit tests, via CMake `FetchContent` or vendored submodule).
    - **pluginval** (Tracktion's pre-built universal macOS validator, placed in tools dir or approved location).
    - Optional: **`ccache`** (speeds up C++ rebuilds dramatically).
@@ -37,8 +37,8 @@ Do **not** install software or change system settings until approved:
 
 ### Tasks
 - Create root `CMakeLists.txt` (`cmake_minimum_required(VERSION 3.22...3.31)`, `C++20`, `CMAKE_OSX_ARCHITECTURES "arm64"`, `CMAKE_POLICY_VERSION_MINIMUM` guard if needed for deps under CMake 4.5.2).
-- Configure `CHONKBOX` plugin target (`FORMATS VST3 AU Standalone`, `IS_SYNTH FALSE`, `NEEDS_MIDI_INPUT FALSE`).
-- Implement clean separation: `src/dsp/` static library, `src/plugin/` JUCE processor & minimal APVTS (`inputGain`, `outputGain`, `mix`, `bypass`), `src/ui/` barebones functional test editor (just labeled `CHONKBOX`, no tagline).
+- Configure `CRATEWARMER` plugin target (`FORMATS VST3 AU Standalone`, `IS_SYNTH FALSE`, `NEEDS_MIDI_INPUT FALSE`).
+- Implement clean separation: `src/dsp/` static library, `src/plugin/` JUCE processor & minimal APVTS (`inputGain`, `outputGain`, `mix`, `bypass`), `src/ui/` barebones functional test editor (just labeled `CRATEWARMER`, no tagline).
 - Implement real-time safe pass-through with smoothed gain, dry/wet mix, denormal/NaN guards.
 - Add `tests/unit/` (Catch2 v3 smoke + gain/mix/NaN/smoothing tests) and `tests/integration/` (processor lifecycle, SR/buffer switching, state serialization).
 
@@ -92,10 +92,10 @@ Do **not** install software or change system settings until approved:
 
 ## Phase 4 — Engine Integration, Routing, Macros & Presets
 
-**Goal:** Assemble all 6 modules into `ChonkboxEngine` with curated routing, macros, metering, A/B comparison, and preset management.
+**Goal:** Assemble all 6 modules into `CratewarmerEngine` with curated routing, macros, metering, A/B comparison, and preset management.
 
 ### Tasks
-- Wire `ChonkboxEngine` with 6 curated click-free crossfaded routings.
+- Wire `CratewarmerEngine` with 6 curated click-free crossfaded routings.
 - Implement latency-compensated global Dry/Wet mix (dynamically updated on oversampling toggle).
 - Define full APVTS parameter tree with clean, stable parameter IDs (lock IDs before preset authoring to avoid breaking automation/sessions!).
 - Tune macro mappings (`TEXTURE`, `WARMTH`, `CRUNCH`, `WEIGHT`, `MOVEMENT`, `TONE`) for Balanced Vintage default.
@@ -111,11 +111,11 @@ Do **not** install software or change system settings until approved:
 
 ## Phase 5 — Hardware-Inspired Interface
 
-**Goal:** Build the custom `CHONKBOX` hardware GUI faithfully inspired by [chonkbox-interface-reference.png.png](file:///Users/bcampbellcraven/Development/CHONKBOX/references/images/chonkbox-interface-reference.png.png) while strictly honoring `AGENTS.md`.
+**Goal:** Build the custom `CRATEWARMER` hardware GUI faithfully inspired by [chonkbox-interface-reference.png.png](file:///Users/bcampbellcraven/Development/CHONKBOX/references/images/chonkbox-interface-reference.png.png) while strictly honoring `AGENTS.md`.
 
 ### Tasks
-- Ensure header displays **`CHONKBOX`** uppercase with **NO tagline**.
-- Build custom `ChonkboxLookAndFeel` (brushed charcoal/black chassis, amber arcs, ivory typography, tactile hardware rotary knobs, fasteners).
+- Ensure header displays **`CRATEWARMER`** uppercase with **NO tagline**.
+- Build custom `CratewarmerLookAndFeel` (brushed charcoal/black chassis, amber arcs, ivory typography, tactile hardware rotary knobs, fasteners).
 - Implement responsive/resizable window with crisp HiDPI/Retina rendering (vector paths and/or `@2x` cached panel textures for low CPU overhead).
 - Implement custom micro-displays (Tape reels, Sampler amber LCD + waveform, Saturation tube glow, Tone EQ curve, Dynamics GR arc meter, Movement LFO display).
 - Implement dual analog VU meters + vertical stereo LED meters driven by lock-free audio-thread taps at 30–60 Hz.
@@ -123,7 +123,7 @@ Do **not** install software or change system settings until approved:
 - Audit GPU/CPU UI overhead in Ableton Live (must not starve audio thread).
 
 ### Exit Criteria
-- Visual side-by-side review against mockup (confirming uppercase `CHONKBOX`, no tagline, legible typography at all supported sizes).
+- Visual side-by-side review against mockup (confirming uppercase `CRATEWARMER`, no tagline, legible typography at all supported sizes).
 - Parameter automation reflects smoothly in UI; dragging knobs produces zero audio clicks.
 - UI open/close stress test passes under `pluginval` and Ableton Live 12.
 
@@ -156,4 +156,4 @@ Do **not** install software or change system settings until approved:
 | **JUCE 8 commercial vs GPLv3 licensing** | **HIGH (Legal)** | Copyleft obligation if distributing closed-source | Defer distribution decision to project owner; do not publish binaries until resolved |
 | **Dry/wet phase combing with oversampling** | **LOW–MEDIUM** | Hollow tone in parallel blends | Exact matched integer delay on dry path + accurate `setLatencySamples()` |
 | **Clicks during live model/routing switches** | **MEDIUM** | Poor UX during auditioning/automation | Pre-allocated dual buffers + 10 ms equal-power crossfades |
-| **Mockup branding mismatch** | **LOW** | Shipping wrong title or forbidden tagline | Enforce `CHONKBOX` uppercase / zero tagline in Phase 1 & Phase 5 reviews |
+| **Mockup branding mismatch** | **LOW** | Shipping wrong title or forbidden tagline | Enforce `CRATEWARMER` uppercase / zero tagline in Phase 1 & Phase 5 reviews |

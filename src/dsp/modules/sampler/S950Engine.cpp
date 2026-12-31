@@ -4,7 +4,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 void S950Engine::prepare(double hostSampleRate)
 {
@@ -83,4 +83,4 @@ float S950Engine::processSample(int channel, float input) noexcept
 
     return sanitizeSample(static_cast<float>(dcBlockers_[ch].process(out)));
 }
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

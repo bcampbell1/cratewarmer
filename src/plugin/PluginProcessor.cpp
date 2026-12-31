@@ -6,7 +6,7 @@
 #include <cmath>
 #include <memory>
 
-namespace chonkbox
+namespace cratewarmer
 {
 namespace
 {
@@ -14,7 +14,7 @@ constexpr int kMaxSupportedChannels = 2;
 constexpr int kStateSchemaVersion = 6;
 } // namespace
 
-ChonkboxAudioProcessor::ChonkboxAudioProcessor()
+CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
@@ -93,7 +93,7 @@ ChonkboxAudioProcessor::ChonkboxAudioProcessor()
     slotBState_ = apvts_.copyState();
 }
 
-juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::createParameterLayout()
+juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::createParameterLayout()
 {
     std::vector<std::unique_ptr<juce::RangedAudioParameter>> layout;
 
@@ -263,12 +263,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
     return { layout.begin(), layout.end() };
 }
 
-float ChonkboxAudioProcessor::loadParam(const std::atomic<float>* p, float fallback) const noexcept
+float CratewarmerAudioProcessor::loadParam(const std::atomic<float>* p, float fallback) const noexcept
 {
     return p != nullptr ? p->load(std::memory_order_relaxed) : fallback;
 }
 
-void ChonkboxAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
+void CratewarmerAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
 {
     const int numChannels = juce::jlimit(1, kMaxSupportedChannels, getTotalNumOutputChannels());
     syncEngineParams();
@@ -276,12 +276,12 @@ void ChonkboxAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBloc
     setLatencySamples(engine_.getLatencySamples());
 }
 
-void ChonkboxAudioProcessor::releaseResources()
+void CratewarmerAudioProcessor::releaseResources()
 {
     engine_.reset();
 }
 
-bool ChonkboxAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
+bool CratewarmerAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) const
 {
     const auto mainIn = layouts.getMainInputChannelSet();
     const auto mainOut = layouts.getMainOutputChannelSet();
@@ -291,9 +291,9 @@ bool ChonkboxAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) 
         || mainOut == juce::AudioChannelSet::stereo();
 }
 
-void ChonkboxAudioProcessor::syncEngineParams() noexcept
+void CratewarmerAudioProcessor::syncEngineParams() noexcept
 {
-    dsp::ChonkboxEngine::Params p;
+    dsp::CratewarmerEngine::Params p;
     p.inputGainDb = loadParam(inputGainParam_, 0.0f);
     p.outputGainDb = loadParam(outputGainParam_, 0.0f);
     p.mix = loadParam(mixParam_, 1.0f);
@@ -374,7 +374,7 @@ void ChonkboxAudioProcessor::syncEngineParams() noexcept
     engine_.setParams(p);
 }
 
-void ChonkboxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
+void CratewarmerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
                                           juce::MidiBuffer& midiMessages)
 {
     juce::ignoreUnused(midiMessages);
@@ -391,32 +391,32 @@ void ChonkboxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     engine_.process(buffer.getArrayOfWritePointers(), totalNumOutputChannels, numSamples);
 }
 
-juce::AudioProcessorEditor* ChonkboxAudioProcessor::createEditor()
+juce::AudioProcessorEditor* CratewarmerAudioProcessor::createEditor()
 {
-    return new ChonkboxAudioProcessorEditor(*this);
+    return new CratewarmerAudioProcessorEditor(*this);
 }
 
-int ChonkboxAudioProcessor::getNumPrograms()
+int CratewarmerAudioProcessor::getNumPrograms()
 {
     return std::max(1, presetManager_.getNumPresets());
 }
 
-int ChonkboxAudioProcessor::getCurrentProgram()
+int CratewarmerAudioProcessor::getCurrentProgram()
 {
     return juce::jlimit(0, getNumPrograms() - 1, presetManager_.getCurrentIndex());
 }
 
-void ChonkboxAudioProcessor::setCurrentProgram(int index)
+void CratewarmerAudioProcessor::setCurrentProgram(int index)
 {
     presetManager_.loadPreset(juce::jlimit(0, getNumPrograms() - 1, index));
 }
 
-const juce::String ChonkboxAudioProcessor::getProgramName(int index)
+const juce::String CratewarmerAudioProcessor::getProgramName(int index)
 {
     return presetManager_.getPresetName(index);
 }
 
-void ChonkboxAudioProcessor::selectSlotA()
+void CratewarmerAudioProcessor::selectSlotA()
 {
     if (!slotBActive_)
         return;
@@ -426,7 +426,7 @@ void ChonkboxAudioProcessor::selectSlotA()
         apvts_.replaceState(slotAState_.createCopy());
 }
 
-void ChonkboxAudioProcessor::selectSlotB()
+void CratewarmerAudioProcessor::selectSlotB()
 {
     if (slotBActive_)
         return;
@@ -436,7 +436,7 @@ void ChonkboxAudioProcessor::selectSlotB()
         apvts_.replaceState(slotBState_.createCopy());
 }
 
-void ChonkboxAudioProcessor::copyActiveSlotToOther()
+void CratewarmerAudioProcessor::copyActiveSlotToOther()
 {
     auto copy = apvts_.copyState();
     if (slotBActive_)
@@ -445,7 +445,7 @@ void ChonkboxAudioProcessor::copyActiveSlotToOther()
         slotBState_ = copy;
 }
 
-void ChonkboxAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
+void CratewarmerAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts_.copyState();
     state.setProperty("schemaVersion", kStateSchemaVersion, nullptr);
@@ -453,7 +453,7 @@ void ChonkboxAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
         copyXmlToBinary(*xml, destData);
 }
 
-void ChonkboxAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
+void CratewarmerAudioProcessor::setStateInformation(const void* data, int sizeInBytes)
 {
     if (data == nullptr || sizeInBytes <= 0)
         return;
@@ -478,4 +478,4 @@ void ChonkboxAudioProcessor::setStateInformation(const void* data, int sizeInByt
         }
     }
 }
-} // namespace chonkbox
+} // namespace cratewarmer

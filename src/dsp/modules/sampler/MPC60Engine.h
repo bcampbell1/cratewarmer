@@ -8,7 +8,7 @@
 #include <array>
 #include <cstdint>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 /**
  * Akai MPC60 inspired sampler DSP architecture.
@@ -54,4 +54,4 @@ private:
     std::array<DcBlocker, kMaxChannels> dcBlockers_{};
     std::array<uint64_t, kMaxChannels> rngStates_{ 0x60a0c601ULL, 0x60a0c602ULL };
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

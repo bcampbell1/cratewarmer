@@ -6,7 +6,7 @@
 
 #include <array>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 enum class TonePlacement
 {
@@ -69,4 +69,4 @@ private:
     ParameterSmoother hfSoftSmooth_{};
     int updateCounter_ = 0;
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

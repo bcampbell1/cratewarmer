@@ -6,7 +6,7 @@
 
 #include <array>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 enum class SaturationModel
 {
@@ -62,4 +62,4 @@ private:
     ParameterSmoother mixSmooth_{};
     ParameterSmoother activeSmooth_{};
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

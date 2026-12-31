@@ -1,7 +1,7 @@
 #include "plugin/PresetManager.h"
 #include "plugin/ParameterIDs.h"
 
-namespace chonkbox
+namespace cratewarmer
 {
 PresetManager::PresetManager(juce::AudioProcessorValueTreeState& apvts)
     : apvts_(apvts)
@@ -356,4 +356,4 @@ void PresetManager::refreshUserPresets()
         presets_.push_back({ displayName, category, description, false, f, {} });
     }
 }
-} // namespace chonkbox
+} // namespace cratewarmer

@@ -1,7 +1,7 @@
-# CHONKBOX — Project Specification
+# CRATEWARMER — Project Specification
 
 > **Status:** Planning & Specification (Phase 0 — Pre-Implementation)
-> **Brand Name:** CHONKBOX (always uppercase; no tagline assigned)
+> **Brand Name:** CRATEWARMER (always uppercase; no tagline assigned)
 > **Primary Platform:** macOS (Apple Silicon `arm64` first; Intel `x86_64` evaluated separately)
 > **Formats:** VST3, Audio Unit (AUv2)
 > **Primary DAW:** Ableton Live (Live 12 Suite installed: `12.4.17`)
@@ -10,7 +10,7 @@
 
 ## 1. Product Identity & Vision
 
-- **Product Name:** `CHONKBOX` (always styled uppercase).
+- **Product Name:** `CRATEWARMER` (always styled uppercase).
 - **Tagline:** None. Do **not** invent, display, or add a tagline without explicit approval.
 - **Category:** Vintage Sampling & Analog Coloration Audio Effect Plugin.
 - **Primary Purpose:** Continuous real-time creative audio coloration for hip-hop, sample-based music production, and sound design.
@@ -91,7 +91,7 @@ Reference asset: [chonkbox-interface-reference.png.png](file:///Users/bcampbellc
 
 | Element | Mockup Image | Required by `AGENTS.md` / Spec |
 | --- | --- | --- |
-| Brand Name | `VINTAGE SAMPLER` | **`CHONKBOX`** (always uppercase) |
+| Brand Name | `VINTAGE SAMPLER` | **`CRATEWARMER`** (always uppercase) |
 | Tagline | `SAMPLING • TAPE • SATURATION • CHARACTER` | **None** — omit tagline completely |
 | Tape Controls | Speed, Bias, Drive, Low Emph, High Emph, Harmonics | Also include **Tape Compression** and **Tape Mix** (accessible in panel or compact row/sub-control) |
 | Tone Placement | HPF, LPF, Low, Mid, High | Also expose **Pre/Post** filter placement |
@@ -108,7 +108,7 @@ Strict separation between **pure C++ DSP** (zero GUI dependencies, testable head
 ### 5.1 Repository Layout (Planned)
 
 ```text
-CHONKBOX/
+CRATEWARMER/
 ├── CMakeLists.txt                  # Root build (CMake 3.22...3.31+, C++20)
 ├── cmake/                          # Compiler flags, sanitizer options, helpers
 ├── external/                       # Pinned deps (e.g., JUCE 8 submodule or FetchContent cache)
@@ -125,7 +125,7 @@ CHONKBOX/
 │   │   │   ├── tone/               # ToneModule (pre/post HPF/LPF + vintage EQ)
 │   │   │   ├── dynamics/           # DynamicsModule (soft comp + transient rounding)
 │   │   │   └── movement/           # MovementModule (wow, flutter, drift, noise, jitter)
-│   │   └── engine/                 # ChonkboxEngine (routing, macros, dry/wet, bypass xfade)
+│   │   └── engine/                 # CratewarmerEngine (routing, macros, dry/wet, bypass xfade)
 │   ├── plugin/                     # JUCE AudioProcessor, APVTS, Presets, A/B, Metering FIFO
 │   └── ui/                         # Custom LookAndFeel, Panels, Knobs, Meters, LCD views
 ├── tests/
@@ -144,11 +144,11 @@ CHONKBOX/
 
 ### 5.3 JUCE 8 Architecture & Licensing Notes
 
-- **CMake Integration:** Use `juce_add_plugin(CHONKBOX ...)` with `FORMATS VST3 AU` (plus optional `Standalone` for rapid development debugging). Set `IS_SYNTH FALSE`, `NEEDS_MIDI_INPUT FALSE`, `NEEDS_MIDI_OUTPUT FALSE`, `IS_MIDI_EFFECT FALSE`, `COPY_PLUGIN_AFTER_BUILD FALSE` (explicit install script/option so builds stay inside the project unless installing for Ableton testing).
+- **CMake Integration:** Use `juce_add_plugin(CRATEWARMER ...)` with `FORMATS VST3 AU` (plus optional `Standalone` for rapid development debugging). Set `IS_SYNTH FALSE`, `NEEDS_MIDI_INPUT FALSE`, `NEEDS_MIDI_OUTPUT FALSE`, `IS_MIDI_EFFECT FALSE`, `COPY_PLUGIN_AFTER_BUILD FALSE` (explicit install script/option so builds stay inside the project unless installing for Ableton testing).
 - **C++ Standard:** C++20 (`CMAKE_CXX_STANDARD 20`, required for clean modern DSP utilities; JUCE 8 minimum is C++17).
 - **JUCE Licensing Decision:** Personal use and non-commercial sharing with friends (proceeding under **JUCE 8 GPLv3**; if distributing binaries, keep corresponding source available per GPLv3). Any future commercial distribution requires separate owner review and licensing.
-- **Plugin Identifiers:** Manufacturer Code `Chnk`, Plugin Code `Chbx`, Bundle ID `com.chonkbox.audio.chonkbox`, `CMAKE_OSX_DEPLOYMENT_TARGET "13.0"`, Universal Binary (`arm64;x86_64`) for native Apple Silicon, Rosetta hosts, and Intel Macs.
-- **VST3 SDK Licensing:** Note that Steinberg transitioned VST 3.8 SDK (October 2025) to the permissive **MIT License**, eliminating previous VST3 proprietary signing/copyleft friction (see [RESEARCH.md](file:///Users/bcampbellcraven/Development/CHONKBOX/docs/RESEARCH.md)).
+- **Plugin Identifiers:** Manufacturer Code `Crts`, Plugin Code `Crwm`, Bundle ID `com.crates.audio.cratewarmer`, `CMAKE_OSX_DEPLOYMENT_TARGET "13.0"`, Universal Binary (`arm64;x86_64`) for native Apple Silicon, Rosetta hosts, and Intel Macs.
+- **VST3 SDK Licensing:** Note that Steinberg transitioned VST 3.8 SDK (October 2025) to the permissive **MIT License**, eliminating previous VST3 proprietary signing/copyleft friction (see [RESEARCH.md](RESEARCH.md)).
 - **Dependencies Policy:** Keep third-party dependencies minimal — JUCE 8 (core/audio/gui/dsp) and Catch2 v3 (tests only). Avoid bundling external DSP libraries unless license-reviewed and approved.
 
 ---

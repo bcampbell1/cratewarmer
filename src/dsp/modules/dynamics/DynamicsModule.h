@@ -6,7 +6,7 @@
 #include <array>
 #include <atomic>
 
-namespace chonkbox::dsp
+namespace cratewarmer::dsp
 {
 struct DynamicsParams
 {
@@ -55,4 +55,4 @@ private:
 
     std::atomic<float> lastGainReductionDb_{ 0.0f };
 };
-} // namespace chonkbox::dsp
+} // namespace cratewarmer::dsp

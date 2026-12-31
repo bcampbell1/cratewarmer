@@ -9,7 +9,7 @@
 #include <vector>
 
 using Catch::Approx;
-using chonkbox::dsp::PassThroughEngine;
+using cratewarmer::dsp::PassThroughEngine;
 
 TEST_CASE("Unity pass-through null-tests exactly", "[dsp][passthrough]")
 {
@@ -58,7 +58,7 @@ TEST_CASE("Gain staging applies accurate dB scaling after smoothing settles", "[
     float* ptrs[] = { left.data(), right.data() };
     engine.process(ptrs, 2, numSamples);
 
-    const float expectedScale = chonkbox::dsp::dbToLinear(-6.0f);
+    const float expectedScale = cratewarmer::dsp::dbToLinear(-6.0f);
     REQUIRE(left.back() == Approx(0.5f * expectedScale).margin(1.0e-5f));
     REQUIRE(right.back() == Approx(-0.5f * expectedScale).margin(1.0e-5f));
 }
@@ -79,7 +79,7 @@ TEST_CASE("Dry/wet mix blends input and gained signal smoothly", "[dsp][mix]")
     float* ptrs[] = { mono.data() };
     engine.process(ptrs, 1, numSamples);
 
-    const float expected = 0.25f + 0.5f * (0.25f * chonkbox::dsp::dbToLinear(6.0206f) - 0.25f);
+    const float expected = 0.25f + 0.5f * (0.25f * cratewarmer::dsp::dbToLinear(6.0206f) - 0.25f);
     REQUIRE(mono.back() == Approx(expected).margin(1.0e-5f));
 }
 
