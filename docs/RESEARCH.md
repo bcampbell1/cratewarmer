@@ -32,12 +32,14 @@
 - Exact tuning table step spacing and whether aliasing artifacts differ subtly between SP-1200 original vs. reissues.
 
 ### Primary & Technical Sources
-- E-mu Systems, *SP-1200 Service Manual & Schematics* (archived on Internet Archive `archive.org` and SynthXL `synthxl.com`).
-- `https://github.com/Lytrix/EMU-SP1200` — community hardware breakdown (26.040 kHz clock, 7-bit carry adder pitch notes, BOM).
+- **GitHub Hardware/BOM/Schematic Repo (Live):** https://github.com/Lytrix/EMU-SP1200 — includes KiCad schematics (`sp1200.kicad_sch`, `sp1200.kicad_pcb`, `sp1200.sch`), `BOM E-MU SP-1200.xlsx`, high-res PCB photos (`mainboards2R3599-4`, `mainboardsc3599`, `panelboards2*`), `BIN files/`, `Plan/SP1200_Signal_Definitions.md` (full bus/signal definitions including `+DAC0..11`, `+CNLSH0..7`, `+CNLO0..1`, `GAIN1/2`), and `service manuals/` (`SP12_Service_Manual.pdf`, `e-mu-sp-1200-service-manual_compressed.pdf`, `sp1200_manual.pdf`).
+- **Internet Archive (Service Manual PDF):** https://archive.org/details/emu-sp-1200-service-manual-1987
+- **ManualsLib:** https://www.manualslib.com/manual/1378277/E-Mu-Sp1200.html
+- **SynthXL:** https://www.synthxl.com/
 - Sound On Sound (`soundonsound.com`) — SP-1200 / Dave Rossum retrospective & filter routing coverage.
 - Rossum Electro-Music (`rossum-electro.com`) — SSM2044 / SSI2144 historical/technical notes.
-- Wikipedia (`wikipedia.org`, *E-mu SP-1200*) — high-level overview cross-checked against manuals.
 - Inphonik (`inphonik.com`, *RX1200* technical notes) — reference emulation approach (for comparative study only; do not copy).
+- *Note:* `Lytrix/EMU-SP1200` README also cites `DM2503` SAR ADC, `LTC7541A`/`AD7541` 12-bit multiplying DAC, and `74HCT504` audio latch. The previously referenced `SirKrisBo/SP12---SirKrisBo` repo returned 404 via GitHub API (likely renamed/removed).
 
 ---
 
@@ -63,7 +65,15 @@
 - Exact output op-amp headroom / clipping behavior and voice summing gain staging.
 
 ### Primary & Technical Sources
-- Akai MPC60 Operator's Manual (v2.0 / v3.1) & MPC60 Service Manual (archived on `polynominal.com` and `website-files.com` mirrors).
+- **MAME Hardware Driver (`BSD-3-Clause`):**
+  - https://github.com/mamedev/mame/blob/master/src/mame/akai/mpc60.cpp — documents `80186 @ 10 MHz`, `NEC uPD78C11` panel CPU, custom **`L4003`** sound DSP.
+  - https://github.com/mamedev/mame/blob/master/src/devices/sound/l4003.cpp — verifies exact **`35.84 MHz / 896 = 40.0 kHz`** sample clock, `4.12` fixed-point pitch accumulator (`0x1000 = 40.0 kHz`), 10 outputs (8 individual + stereo pair), and includes a **decompile of Akai MPC3000 firmware's MPC60 playback filter** (1st-order IIR filter + scaling: state coeff `0x9e227 / 2^20 = 0.617713`, `fc_pole = 3,066.8 Hz` at 40 kHz, zero `z0 = -0.0686`, `* 19 / 16` with clamp):
+    - Computed response @ 40 kHz: `20 Hz: +1.48 dB`, `1 kHz: +1.04 dB`, `2 kHz: -0.05 dB`, `4 kHz: -2.80 dB`, `8 kHz: -7.25 dB`, `12 kHz: -10.08 dB`, `18 kHz: -12.11 dB`.
+    - *[Strongly Supported Inference]*: Because `fc_pole ≈ 3.07 kHz` closely matches `50 µs` (`3.18 kHz`) pre/de-emphasis while hardware specs promise flat `20 Hz–18 kHz`, pairing complementary pre-emphasis before quantization with this de-emphasis after preserves flat tonal balance while lowering high-frequency quantization noise and giving authentic HF transient crunch when pushed!
+- **Community Dev Tools:** https://github.com/gzproduction95-a11y/mpc60-dev-tools
+- **Internet Archive (Service Manual PDF):** https://archive.org/details/akai-mpc60-service-manual
+- **Elektrotanya (Service Manual / EXM003 PDF):** https://elektrotanya.com/akai_mpc60_exm003.pdf/download.html
+- **SynthXL:** https://www.synthxl.com/akai-mpc-60/
 - Roger Linn Design official statement (`rogerlinndesign.com` / mirrored FAQ): *"Sounds are sampled in a proprietary 12-bit non-linear format at a sampling rate of 40kHz..."*
 - Texas Instruments / Burr-Brown datasheet references (`ti.com`, PCM54 / PCM56 / PCM77 family R-2R conversion specs).
 - Polynominal (`polynominal.com`, Akai MPC60 technical specifications & `PCM77P` / `PCM54HP` / `258BLR-5326N` service references).
@@ -91,10 +101,18 @@
 - Quantify hardware input overload soft-clip curve (famous "hot S950 input" character).
 
 ### Primary & Technical Sources
-- Akai S950 Operator's Manual & Service Manual (`akai_s950_sm.pdf` — archived on `elektrotanya.com`, `synthxl.com`, `manualslib.com`).
+- **MF6-50 / MF6CN-50 Verified Datasheet Specs (`digikey.com`, `alldatasheet.com`):** Maximally-flat **6th-order Butterworth** switched-capacitor LPF, exact `f_CLK : f_c = 50 : 1` (`f_c = f_CLK / 50`), `-36 dB/octave` (`-120 dB/decade`) stopband slope, `0.1 Hz – 20 kHz` cutoff range, DC gain `1 V/V`. Exact analytical pole Qs: `Q1 = 0.517638`, `Q2 = 0.707107`, `Q3 = 1.931852`.
+- **MAME Hardware Driver (`BSD-3-Clause`):** https://github.com/mamedev/mame/blob/master/src/mame/akai/s900.cpp — confirms **S900/S950** architecture: `16 MHz` XTAL, **8 independent 12-bit R-2R two's-complement DACs** + `ADC12`, `2× uPD71071` DMA, **`3× PIT8254` sample-rate timers (`clk/2 = 8 MHz`)**, **`3× PIT8253` filter-clock timers (`clk/4 = 4 MHz`)**, and **`9× MF6-50`** switched-capacitor filters (1 input + 8 outputs).
+- **GitHub Firmware & Tools:**
+  - https://github.com/nkrypth/madlabz-os-s900-s950 (custom OS / ROM images)
+  - https://github.com/dxzl/akai-s950 (RS232/MIDI WAV transfer tools)
+  - https://github.com/bjornlustic/s950-web-editor (web editor)
+- **Internet Archive (Owner's Manual PDF):** https://archive.org/details/synthmanual-akai-S950ownersmanual
+- **ManualsLib (Service Manual):** https://www.manualslib.com/manual/910073/Akai-S950.html
+- **Elektrotanya:** `https://elektrotanya.com` (`akai_s950_sm.pdf`)
+- **SynthXL:** https://www.synthxl.com/
 - National Semiconductor / Analog Devices switched-capacitor filter references (`MF6CN-50` 6th-order Butterworth, 50:1 clock ratio; compare `LTC1064` at `analog.com`).
 - Inphonik (`inphonik.com`, *RX950* signal-path notes: pre-filter → AD → DA → 6th-order Butterworth post-filter, bandwidth/sample-rate mapping).
-- Vintage Synth Parts (`vintagesynthparts.com`) & Synth Hunter Japan (`synthhunterjapan.com`) parts cross-references.
 
 ---
 

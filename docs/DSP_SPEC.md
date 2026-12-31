@@ -58,8 +58,8 @@ Rather than a complex modular patchbay, v1.0 exposes a small curated set of musi
 | **Native Rate** | `26.04 kHz` fixed (26,040 Hz) *[Verified]* | `40.0 kHz` fixed *[Verified]* | Variable `7.5 kHz – 48.0 kHz` *[Verified]* |
 | **Nominal Bandwidth** | ~`13.02 kHz` Nyquist (no steep anti-alias brickwall on unfiltered outs) *[Verified/Derived]* | `20 Hz – 18 kHz` *[Verified]* | Up to `19.2 kHz` (scales with Fs) *[Verified]* |
 | **Storage Encoding** | **12-bit linear PCM** *[Verified]* | **12-bit non-linear companding** (from 16-bit A/D) *[Verified]* | **12-bit linear** (16-bit internal processing) *[Verified]* |
-| **Converter ICs** | AD7541 12-bit multiplying DAC + AM2504 SAR *[Verified/Secondary]* | Burr-Brown PCM77P (16-bit ADC) / PCM54HP (16-bit DAC) *[Verified/Service Docs]* | Burr-Brown PCM54HP DAC *[Verified/Secondary — confirm on schematic]* |
-| **Filter Architecture** | Output-dependent: Ch 1–2 dynamic SSM2044 (4-pole 24 dB/oct), Ch 3–6 static LPF, Ch 7–8 unfiltered *[Verified]* | Steep fixed ~18 kHz LC reconstruction/anti-alias filters (e.g., `258BLR-5326N`) *[Verified/Service Docs]* | Clock-tracking **6th-order (36 dB/oct) Butterworth** switched-capacitor LPF (`MF6CN-50`) *[Verified]* |
+| **Converter ICs** | `DM2503`/`AM2504` SAR ADC, `LTC7541A`/`AD7541` 12-bit multiplying DAC, `LF398` S/H, `TL084` buffers/filters *[Verified via `Lytrix/EMU-SP1200` KiCad/BOM]* | Burr-Brown `PCM77P` (16-bit ADC) / `PCM54HP` (16-bit DAC) + custom **`L4003`** DSP (`35.84 MHz / 896 = 40.0 kHz`) *[Verified via Service Docs & MAME]* | `ADC12` + **8× independent 12-bit R-2R two's-complement DACs** *[Verified via MAME `s900.cpp`]*; confirm exact IC PN on schematic |
+| **Filter Architecture** | Output-dependent: Ch 1–2 dynamic `SSM2044` (4-pole 24 dB/oct, ~5 ms attack/decay env), Ch 3–6 static `TL084` active LPFs, Ch 7–8 unfiltered *[Verified topology]* | Steep fixed ~18 kHz LC filters (`258BLR-5326N`) + `L4003`-style 1st-order de-emphasis (`fc ≈ 3.07 kHz`, paired with pre-emphasis for flat `20 Hz–18 kHz`) *[MAME + Inference]* | **9× `MF6-50`** (`fc = fCLK / 50`) clock-tracking **6th-order (36 dB/oct) Butterworth** switched-capacitor LPFs (1 input + 8 outputs) driven by `3× PIT8253` *[Verified via MAME & MF6 Datasheet]* |
 | **Pitch / Clock Behavior** | Drop-sample / repeat-word address increment (severe raw aliasing on pitch-down) *[Verified]* | Fixed-clock 40 kHz architecture; controlled pitch resampling artifacts *[Verified/Partial]* | Variable sample-rate clock; sample-and-hold playback without modern sinc interpolation *[Verified/Secondary]* |
 | **Sonic Signature** | Punchy, gritty, raw upper-mid aliasing, warm SSM2044 low-pass roll-off | Clean low-level noise floor vs linear 12-bit, punchy compressed transient weight, 18 kHz sheen | Tight, clean-to-dark variable bandwidth; steep buttery Butterworth roll-off that tames harshness |
 
@@ -98,14 +98,16 @@ The **exact bit-for-bit lookup/companding table** used in the MPC60 firmware/har
 
 **DSP Pipeline:**
 1. **Input Pre-Filter (`18 kHz` LC Model):** High-order elliptic/Chebyshev-inspired passive LC anti-alias roll-off (gentle passband ripple < 0.2 dB optional, steep stopband > 18 kHz; `[Approximation of 258BLR-5326N]` pending measured response).
-2. **Input Headroom & Soft Saturation (`[Approximation]`):** Subtle Burr-Brown input stage clipping behavior when driven hot.
-3. **40 kHz Sample Clock Engine:** Phase-accumulator sampler running at `40000 Hz` default (variable via `SAMPLE RATE` / `ALIAS` for creative stretch).
-4. **12-Bit Non-Linear Compander (`[Transparent Approximation]`):**
-   - Implement a **floating-point / segmented exponent+mantissa companding quantizer** (e.g., 3–4 bit exponent/gain range + 8–9 bit signed mantissa, modeled cleanly to map 16-bit input dynamic range into 12-bit non-linear steps).
+2. **Pre-Emphasis Stage (`[Verified Pole / Inferred Complement]`):** Complementary 1st-order high-frequency pre-emphasis (~`3.07 kHz` corner, inverse of the `L4003` pole observed in MAME's MPC3000 firmware decompile: `a = 0x9e227 / 2^20`, `z0 = -0.0686`) so clean signals stay flat `20 Hz–18 kHz` while high-frequency transients excite the quantizer like vintage pre-emphasized hardware. Adjustable via `RECON` (allows full flat-compensated mode, pure vintage warmth, or dry).
+3. **Input Headroom & Soft Saturation (`[Approximation]`):** Subtle Burr-Brown input stage clipping behavior when driven hot.
+4. **40 kHz Sample Clock Engine:** Phase-accumulator sampler running at `40000 Hz` default (`35.84 MHz / 896`, variable via `SAMPLE RATE` / `ALIAS` for creative stretch).
+5. **12-Bit Non-Linear Compander (`[Transparent Approximation]`):**
+   - Implement a **floating-point / segmented exponent+mantissa companding quantizer** (e.g., 3-bit exponent/range + 8-bit signed mantissa + sign = 12 bits, modeled cleanly to map 16-bit input dynamic range into 12-bit non-linear steps).
    - Design behavior to match verified *qualitative* hardware properties: finer quantization steps at low amplitudes (lower perceived noise floor than linear 12-bit), coarser steps at high amplitudes (punchy dynamic texture on drum transients).
    - Provide a **pluggable transfer curve interface** (`IMPC60CompanderCurve`) so if measured hardware transfer data or verified ROM mapping becomes available later, it drops in without touching engine architecture.
    - Keep `Classic` (non-linear segmented compander) as default, with alternate quantization flavors (e.g., `Linear 12`, `Dithered`, `Hard Clip`) clearly labeled.
-5. **DAC Reconstruction & Output Filter:**
+6. **`L4003` De-Emphasis & Output Reconstruction Filter:**
+   - First-order IIR de-emphasis matching MAME `l4003.cpp` pole/zero response (`fc_pole ≈ 3,066.8 Hz` at `40 kHz`; scaled appropriately across host sample rates using bilinear/TPT mapping or native 40 kHz domain processing).
    - Optional subtle `PCM54HP` zero-crossing / R-2R glitch / INL nuance `[Creative Approximation — very subtle, off or scaled with RECON/DRIVE]`.
    - Matching ~18 kHz passive LC-inspired reconstruction filter scaled cleanly by `RECON`.
 
