@@ -1,10 +1,10 @@
 # CRATEWARMER
 
-macOS audio effect plugin (VST3 / AUv2 / Standalone) by **Crates**, built with C++20, JUCE 8, and CMake. Designed for hip-hop production, vintage sampling, analog coloration, and sample flipping in Ableton Live.
+Cross-platform audio effect plugin (**macOS** VST3 / AUv2 / Standalone, **Windows** VST3 / Standalone, **Linux** VST3 / LV2 / Standalone) by **Crates**, built with C++20, JUCE 8, and CMake. Designed for hip-hop production, vintage sampling, analog coloration, and sample flipping in Ableton Live and other DAWs.
 
-- **Formats:** VST3, AUv2, Standalone
-- **Architecture:** Universal Binary (`arm64;x86_64` — native Apple Silicon, Rosetta, and Intel Macs)
-- **Minimum macOS:** 13.0 (Ventura)
+- **Formats:** VST3 (macOS / Windows / Linux), AUv2 (macOS), LV2 (Linux), Standalone
+- **macOS Architecture:** Universal Binary (`arm64;x86_64` — native Apple Silicon, Rosetta, and Intel Macs, macOS 13.0+)
+- **Windows / Linux Architecture:** 64-bit (`x64`)
 - **Latency:** 0 samples
 
 ## Features
@@ -24,7 +24,7 @@ macOS audio effect plugin (VST3 / AUv2 / Standalone) by **Crates**, built with C
 ### Always-Active Post-Chain Global Strip
 Runs after the 6 modules even when every module is turned `OFF`:
 - **TEXTURE** (`WARM` ↔ `GRIT`), **WARMTH**, **CRUNCH**, **WEIGHT** (~68 Hz bump), **TONE** (dark ↔ bright tilt), and global **MIX**
-- **4 Zero-Latency Creative FX Modes** (grid-locked for sample chopping, mono-linked):
+- **4 Independent, Stackable Zero-Latency Creative FX** (grid-locked for sample chopping, mono-linked — blend any or all simultaneously):
   - **GHOST** — Crossfaded micro-reverse swells blended underneath the live audio
   - **RING** — Warm sine ring-modulator (dusty AM throb to hollow bells)
   - **WARP** — 4-stage liquid allpass phase disperser + smooth sinusoidal wavefolder
@@ -38,9 +38,12 @@ Runs after the 6 modules even when every module is turned `OFF`:
 - Hover **helper tooltips** on every control; drag for live numeric value popups; double-click to reset; Shift-drag for fine control
 - Dual analog VU meters, stereo peak LED bars, Input/Output trim, and UI scale toggle (`85%` / `100%` / `115%`)
 
-## Installing Pre-Built Plugins (macOS)
+## Installing Pre-Built Plugins
 
-1. Download and unzip `CRATEWARMER-v0.1.0-macOS-Universal.zip` from the [Releases](https://github.com/bcampbell1/cratewarmer/releases) page.
+Download the release `.zip` for your OS from the [Releases](https://github.com/bcampbell1/cratewarmer/releases) page.
+
+### macOS (Universal `arm64` + `x86_64`)
+1. Unzip `CRATEWARMER-v0.1.0-macOS-Universal.zip`.
 2. Copy the bundles into your system plugin folders:
    - `CRATEWARMER.vst3` → `/Library/Audio/Plug-Ins/VST3/`
    - `CRATEWARMER.component` → `/Library/Audio/Plug-Ins/Components/`
@@ -52,40 +55,70 @@ Runs after the 6 modules even when every module is turned `OFF`:
 4. Restart your DAW (in **Ableton Live**, hold **Option** and click **Rescan** under **Settings → Plug-Ins** if it doesn't appear).
 5. Load **Crates → CRATEWARMER** (AUv2 or VST3).
 
+### Windows (64-bit)
+1. Unzip `CRATEWARMER-v0.1.0-Windows-x64.zip`.
+2. Copy `CRATEWARMER.vst3` into:
+   ```text
+   C:\Program Files\Common Files\VST3\
+   ```
+3. Rescan plugins in your DAW and load **Crates → CRATEWARMER**.
+   *(You can also run `CRATEWARMER.exe` directly as a standalone app.)*
+
+### Linux (64-bit)
+1. Unzip `CRATEWARMER-v0.1.0-Linux-x64.zip`.
+2. Copy the plugin bundle(s) into your user plugin folder(s):
+   - `CRATEWARMER.vst3` → `~/.vst3/`
+   - `CRATEWARMER.lv2` → `~/.lv2/`
+3. Rescan plugins in your DAW (Reaper, Bitwig, Ardour, etc.).
+
 ## Building from Source
 
-### Prerequisites
-- macOS 13+ with **Xcode** (Command Line Tools alone do not include all Audio Unit headers)
-- **CMake** and **Ninja**
-- Local dependencies placed inside `external/` (gitignored):
-  - **JUCE** `8.0.18-security` at `external/JUCE`
-  - **Catch2** `v3.16.1` at `external/Catch2`
-- Optional validator: **pluginval** `v1.0.4` at `tools/pluginval`
+If `external/JUCE` (`8.0.18-security`) and `external/Catch2` (`v3.16.1`) are not already cloned locally, CMake automatically fetches those exact pinned tags via `FetchContent`.
 
-### Configure, Build, and Test
+### macOS
+Requires Xcode, CMake, and Ninja:
 ```bash
 cmake -S . -B builds/release -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
   -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
 
-cmake --build builds/release --parallel 10
-
+cmake --build builds/release --parallel
 builds/release/cratewarmer_unit_tests --reporter console
 builds/release/cratewarmer_integration_tests --reporter console
 ```
 
-Built bundles are written to:
-- `builds/release/CRATEWARMER_artefacts/Release/VST3/CRATEWARMER.vst3`
-- `builds/release/CRATEWARMER_artefacts/Release/AU/CRATEWARMER.component`
-- `builds/release/CRATEWARMER_artefacts/Release/Standalone/CRATEWARMER.app`
+### Windows
+Requires Visual Studio 2022 (Desktop development with C++) and CMake:
+```powershell
+cmake -S . -B builds/release -G "Visual Studio 17 2022" -A x64
+cmake --build builds/release --config Release --parallel
+builds\release\Release\cratewarmer_unit_tests.exe --reporter console
+builds\release\Release\cratewarmer_integration_tests.exe --reporter console
+```
+
+### Linux (Ubuntu / Debian)
+Install JUCE system prerequisites first:
+```bash
+sudo apt-get install -y ninja-build pkg-config libasound2-dev libjack-jackd2-dev \
+  libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev \
+  libxext-dev libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
+
+cmake -S . -B builds/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build builds/release --parallel
+builds/release/cratewarmer_unit_tests --reporter console
+builds/release/cratewarmer_integration_tests --reporter console
+```
+
+### Packaging Release Zips
+- **Local (macOS / Linux):** `./scripts/package_release.sh v0.1.0`
+- **All 3 OSes automatically (macOS + Windows + Linux):** Push a version tag (e.g., `git tag v0.1.0 && git push origin v0.1.0`) or trigger the **Build & Package CRATEWARMER** GitHub Actions workflow.
 
 ### Validation (macOS)
 ```bash
 auval -v aufx Crwm Crts
 arch -x86_64 auval -v aufx Crwm Crts
-tools/pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate /Library/Audio/Plug-Ins/VST3/CRATEWARMER.vst3
-tools/pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate /Library/Audio/Plug-Ins/Components/CRATEWARMER.component
+tools/pluginval/pluginval.app/Contents/MacOS/pluginval --strictness-level 8 --validate-in-process --validate builds/release/CRATEWARMER_artefacts/Release/VST3/CRATEWARMER.vst3
 ```
 
 ## Project Layout
@@ -101,6 +134,8 @@ src/
 tests/
   unit/        # DSP module & engine Catch2 unit tests
   integration/ # JUCE processor integration tests
+scripts/       # Release packaging scripts
+.github/       # Multi-OS CI & release workflow (macOS, Windows, Linux)
 docs/          # PROJECT_SPEC.md, DSP_SPEC.md, DEVELOPMENT_PLAN.md, RESEARCH.md
 ```
 

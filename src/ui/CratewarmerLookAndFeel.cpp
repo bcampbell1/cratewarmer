@@ -20,7 +20,14 @@ uint32_t fastHash(uint32_t x) noexcept
 
 juce::Font makeRetroFont(float height, bool bold)
 {
-    return juce::Font(juce::FontOptions("Menlo", height, bold ? juce::Font::bold : juce::Font::plain));
+#if JUCE_MAC
+    static const juce::String kMonoName("Menlo");
+#elif JUCE_WINDOWS
+    static const juce::String kMonoName("Consolas");
+#else
+    static const juce::String kMonoName = juce::Font::getDefaultMonospacedFontName();
+#endif
+    return juce::Font(juce::FontOptions(kMonoName, height, bold ? juce::Font::bold : juce::Font::plain));
 }
 
 void drawHardwareScrew(juce::Graphics& g, float cx, float cy, float radius)

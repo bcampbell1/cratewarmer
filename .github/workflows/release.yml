@@ -1,0 +1,207 @@
+name: Build & Package CRATEWARMER
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  JUCE_TAG: 8.0.18-security
+  CATCH2_TAG: v3.16.1
+
+jobs:
+  build-macos:
+    name: macOS Universal (arm64 + x86_64)
+    runs-on: macos-15
+    steps:
+      - name: Checkout CRATEWARMER
+        uses: actions/checkout@v4
+
+      - name: Checkout JUCE
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_TAG }}
+          path: external/JUCE
+
+      - name: Checkout Catch2
+        uses: actions/checkout@v4
+        with:
+          repository: catchorg/Catch2
+          ref: ${{ env.CATCH2_TAG }}
+          path: external/Catch2
+
+      - name: Install Ninja
+        run: brew install ninja
+
+      - name: Configure (Release Universal)
+        run: |
+          cmake -S . -B builds/release -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0
+
+      - name: Build
+        run: cmake --build builds/release --parallel
+
+      - name: Run Unit & Integration Tests
+        run: |
+          builds/release/cratewarmer_unit_tests --reporter console
+          builds/release/cratewarmer_integration_tests --reporter console
+
+      - name: Verify Code Signatures
+        run: |
+          codesign --verify --deep --strict builds/release/CRATEWARMER_artefacts/Release/VST3/CRATEWARMER.vst3
+          codesign --verify --deep --strict builds/release/CRATEWARMER_artefacts/Release/AU/CRATEWARMER.component
+
+      - name: Package macOS Universal Zip
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          if [[ "$VERSION" != v* ]]; then VERSION="v0.1.0"; fi
+          mkdir -p release_pkg/CRATEWARMER-${VERSION}-macOS-Universal
+          cp -R builds/release/CRATEWARMER_artefacts/Release/VST3/CRATEWARMER.vst3 release_pkg/CRATEWARMER-${VERSION}-macOS-Universal/
+          cp -R builds/release/CRATEWARMER_artefacts/Release/AU/CRATEWARMER.component release_pkg/CRATEWARMER-${VERSION}-macOS-Universal/
+          ditto -c -k --sequesterRsrc --keepParent \
+            release_pkg/CRATEWARMER-${VERSION}-macOS-Universal \
+            CRATEWARMER-${VERSION}-macOS-Universal.zip
+
+      - name: Upload macOS Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CRATEWARMER-macOS-Universal
+          path: CRATEWARMER-*-macOS-Universal.zip
+
+  build-windows:
+    name: Windows x64 (VST3 + Standalone)
+    runs-on: windows-2022
+    steps:
+      - name: Checkout CRATEWARMER
+        uses: actions/checkout@v4
+
+      - name: Checkout JUCE
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_TAG }}
+          path: external/JUCE
+
+      - name: Checkout Catch2
+        uses: actions/checkout@v4
+        with:
+          repository: catchorg/Catch2
+          ref: ${{ env.CATCH2_TAG }}
+          path: external/Catch2
+
+      - name: Configure (Release x64)
+        run: |
+          cmake -S . -B builds/release -G "Visual Studio 17 2022" -A x64
+
+      - name: Build
+        run: cmake --build builds/release --config Release --parallel
+
+      - name: Run Unit & Integration Tests
+        run: |
+          builds/release/Release/cratewarmer_unit_tests.exe --reporter console
+          builds/release/Release/cratewarmer_integration_tests.exe --reporter console
+
+      - name: Package Windows x64 Zip
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}"
+          if (-not $version.StartsWith("v")) { $version = "v0.1.0" }
+          $stage = "release_pkg/CRATEWARMER-$version-Windows-x64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -Recurse -Force "builds/release/CRATEWARMER_artefacts/Release/VST3/CRATEWARMER.vst3" "$stage/"
+          Copy-Item -Force "builds/release/CRATEWARMER_artefacts/Release/Standalone/CRATEWARMER.exe" "$stage/"
+          Compress-Archive -Path $stage -DestinationPath "CRATEWARMER-$version-Windows-x64.zip" -Force
+
+      - name: Upload Windows Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CRATEWARMER-Windows-x64
+          path: CRATEWARMER-*-Windows-x64.zip
+
+  build-linux:
+    name: Linux x64 (VST3 + LV2 + Standalone)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout CRATEWARMER
+        uses: actions/checkout@v4
+
+      - name: Checkout JUCE
+        uses: actions/checkout@v4
+        with:
+          repository: juce-framework/JUCE
+          ref: ${{ env.JUCE_TAG }}
+          path: external/JUCE
+
+      - name: Checkout Catch2
+        uses: actions/checkout@v4
+        with:
+          repository: catchorg/Catch2
+          ref: ${{ env.CATCH2_TAG }}
+          path: external/Catch2
+
+      - name: Install Linux Audio & GUI Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config zip xvfb \
+            libasound2-dev libjack-jackd2-dev libfreetype-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libgl1-mesa-dev
+
+      - name: Configure (Release x64)
+        run: |
+          cmake -S . -B builds/release -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build builds/release --parallel
+
+      - name: Run Unit & Integration Tests
+        run: |
+          builds/release/cratewarmer_unit_tests --reporter console
+          xvfb-run -a builds/release/cratewarmer_integration_tests --reporter console
+
+      - name: Package Linux x64 Zip
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME}"
+          if [[ "$VERSION" != v* ]]; then VERSION="v0.1.0"; fi
+          STAGE="CRATEWARMER-${VERSION}-Linux-x64"
+          mkdir -p "release_pkg/${STAGE}"
+          cp -R builds/release/CRATEWARMER_artefacts/Release/VST3/CRATEWARMER.vst3 "release_pkg/${STAGE}/"
+          cp -R builds/release/CRATEWARMER_artefacts/Release/LV2/CRATEWARMER.lv2 "release_pkg/${STAGE}/"
+          cp builds/release/CRATEWARMER_artefacts/Release/Standalone/CRATEWARMER "release_pkg/${STAGE}/"
+          (cd release_pkg && zip -r "../${STAGE}.zip" "${STAGE}")
+
+      - name: Upload Linux Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CRATEWARMER-Linux-x64
+          path: CRATEWARMER-*-Linux-x64.zip
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [ build-macos, build-windows, build-linux ]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download All Artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: artifacts/*.zip

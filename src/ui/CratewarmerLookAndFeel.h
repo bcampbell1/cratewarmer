@@ -35,7 +35,7 @@ inline const juce::Colour kWarnRed{ 0xffc9523b };
 inline const juce::Colour kLedAmber{ 0xffd2a452 };
 } // namespace Palette
 
-/** Authentic old-school computer monospace font (Menlo / Courier New fallback). */
+/** Authentic old-school computer monospace font (Menlo on macOS, Consolas on Windows, system mono on Linux). */
 [[nodiscard]] juce::Font makeRetroFont(float height, bool bold = false);
 
 /** Draws a subtle machined hex/slotted screw fastener at (cx, cy). */

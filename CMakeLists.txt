@@ -16,7 +16,10 @@ option(CRATEWARMER_ENABLE_SANITIZERS "Enable AddressSanitizer and UBSan" OFF)
 
 # Helper: strict warnings on CRATEWARMER targets only
 add_library(cratewarmer_warnings INTERFACE)
-if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+if(MSVC)
+    target_compile_options(cratewarmer_warnings INTERFACE
+        /W4 /permissive- /Zc:__cplusplus /wd4100)
+elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     target_compile_options(cratewarmer_warnings INTERFACE
         -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Wno-unused-parameter)
 endif()
@@ -26,8 +29,21 @@ if(CRATEWARMER_ENABLE_SANITIZERS AND CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
     add_link_options(-fsanitize=address,undefined)
 endif()
 
-# External dependencies (vendored locally in external/)
-add_subdirectory(external/JUCE)
+# External dependencies: use local vendored checkouts in external/ when present,
+# otherwise automatically fetch pinned release tags via FetchContent.
+include(FetchContent)
+
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLists.txt")
+    add_subdirectory(external/JUCE)
+else()
+    FetchContent_Declare(
+        JUCE
+        GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+        GIT_TAG 8.0.18-security
+        GIT_SHALLOW TRUE
+    )
+    FetchContent_MakeAvailable(JUCE)
+endif()
 
 # ---------------------------------------------------------------------------
 # Pure C++20 DSP library (zero GUI dependencies)
@@ -66,7 +82,18 @@ set(CRATEWARMER_PLUGIN_SOURCES
 )
 
 # ---------------------------------------------------------------------------
-# JUCE Audio Plugin target (VST3 + AU + Standalone)
+# Platform-appropriate JUCE plugin formats
+# ---------------------------------------------------------------------------
+if(APPLE)
+    set(CRATEWARMER_PLUGIN_FORMATS VST3 AU Standalone)
+elseif(UNIX)
+    set(CRATEWARMER_PLUGIN_FORMATS VST3 LV2 Standalone)
+else()
+    set(CRATEWARMER_PLUGIN_FORMATS VST3 Standalone)
+endif()
+
+# ---------------------------------------------------------------------------
+# JUCE Audio Plugin target (macOS VST3/AU, Windows VST3, Linux VST3/LV2)
 # ---------------------------------------------------------------------------
 juce_add_plugin(CRATEWARMER
     COMPANY_NAME "Crates"
@@ -81,8 +108,9 @@ juce_add_plugin(CRATEWARMER
     EDITOR_WANTS_KEYBOARD_FOCUS FALSE
     COPY_PLUGIN_AFTER_BUILD FALSE
     AU_MAIN_TYPE kAudioUnitType_Effect
+    LV2URI "https://github.com/bcampbell1/cratewarmer"
     VST3_CATEGORIES Fx
-    FORMATS VST3 AU Standalone
+    FORMATS ${CRATEWARMER_PLUGIN_FORMATS}
 )
 
 target_sources(CRATEWARMER PRIVATE
@@ -113,7 +141,7 @@ target_link_libraries(CRATEWARMER
         juce::juce_recommended_warning_flags
 )
 
-# Ensure AU and VST3 bundles get clean ad-hoc signatures (after manifest generation)
+# Ensure macOS AU and VST3 bundles get clean ad-hoc signatures (after manifest generation)
 if(APPLE)
     foreach(bundle_target CRATEWARMER_AU CRATEWARMER_VST3)
         if(TARGET ${bundle_target})
@@ -130,7 +158,18 @@ endif()
 # ---------------------------------------------------------------------------
 if(CRATEWARMER_BUILD_TESTS)
     enable_testing()
-    add_subdirectory(external/Catch2)
+
+    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/Catch2/CMakeLists.txt")
+        add_subdirectory(external/Catch2)
+    else()
+        FetchContent_Declare(
+            Catch2
+            GIT_REPOSITORY https://github.com/catchorg/Catch2.git
+            GIT_TAG v3.16.1
+            GIT_SHALLOW TRUE
+        )
+        FetchContent_MakeAvailable(Catch2)
+    endif()
 
     # Pure DSP unit tests (NO JUCE linkage)
     add_executable(cratewarmer_unit_tests
