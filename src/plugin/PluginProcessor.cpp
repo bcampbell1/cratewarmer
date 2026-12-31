@@ -11,19 +11,28 @@ namespace chonkbox
 namespace
 {
 constexpr int kMaxSupportedChannels = 2;
-constexpr int kStateSchemaVersion = 3;
+constexpr int kStateSchemaVersion = 4;
 } // namespace
 
 ChonkboxAudioProcessor::ChonkboxAudioProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts_(*this, nullptr, "CHONKBOX_STATE", createParameterLayout())
+      apvts_(*this, nullptr, "CHONKBOX_STATE", createParameterLayout()),
+      presetManager_(apvts_)
 {
     inputGainParam_ = apvts_.getRawParameterValue(params::kInputGainDb);
     outputGainParam_ = apvts_.getRawParameterValue(params::kOutputGainDb);
     mixParam_ = apvts_.getRawParameterValue(params::kMix);
     bypassParam_ = apvts_.getRawParameterValue(params::kBypass);
+    routingParam_ = apvts_.getRawParameterValue(params::kRouting);
+
+    macroTextureParam_ = apvts_.getRawParameterValue(params::kMacroTexture);
+    macroWarmthParam_ = apvts_.getRawParameterValue(params::kMacroWarmth);
+    macroCrunchParam_ = apvts_.getRawParameterValue(params::kMacroCrunch);
+    macroWeightParam_ = apvts_.getRawParameterValue(params::kMacroWeight);
+    macroMovementParam_ = apvts_.getRawParameterValue(params::kMacroMovement);
+    macroToneParam_ = apvts_.getRawParameterValue(params::kMacroTone);
 
     tapeEnabledParam_ = apvts_.getRawParameterValue(params::kTapeEnabled);
     tapePersonalityParam_ = apvts_.getRawParameterValue(params::kTapePersonality);
@@ -78,6 +87,9 @@ ChonkboxAudioProcessor::ChonkboxAudioProcessor()
     movClockInstabParam_ = apvts_.getRawParameterValue(params::kMovClockInstab);
     movWidthParam_ = apvts_.getRawParameterValue(params::kMovWidth);
     movSeedParam_ = apvts_.getRawParameterValue(params::kMovSeed);
+
+    slotAState_ = apvts_.copyState();
+    slotBState_ = apvts_.copyState();
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::createParameterLayout()
@@ -117,6 +129,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(dbFormat)));
     layout.push_back(pctParam(params::kMix, "Mix", 1.0f));
     layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kBypass, 1 }, "Bypass", false));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kRouting, 1 }, "Routing",
+        juce::StringArray{
+            "Classic Console",
+            "Sampler First",
+            "Warm Bus Glue",
+            "Analog Punch",
+            "Lo-Fi Tape Print",
+            "Clean Color"
+        },
+        0));
+
+    // Global Macros (all neutral at 50 %)
+    layout.push_back(pctParam(params::kMacroTexture, "Texture", 0.50f));
+    layout.push_back(pctParam(params::kMacroWarmth, "Warmth", 0.50f));
+    layout.push_back(pctParam(params::kMacroCrunch, "Crunch", 0.50f));
+    layout.push_back(pctParam(params::kMacroWeight, "Weight", 0.50f));
+    layout.push_back(pctParam(params::kMacroMovement, "Movement", 0.50f));
+    layout.push_back(pctParam(params::kMacroTone, "Tone Macro", 0.50f));
 
     // Module 01 — Tape
     layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kTapeEnabled, 1 }, "Tape On", true));
@@ -263,6 +294,15 @@ void ChonkboxAudioProcessor::syncEngineParams() noexcept
     p.outputGainDb = loadParam(outputGainParam_, 0.0f);
     p.mix = loadParam(mixParam_, 1.0f);
     p.bypassed = loadParam(bypassParam_, 0.0f) >= 0.5f;
+    p.routing = static_cast<dsp::RoutingConfig>(
+        juce::jlimit(0, 5, static_cast<int>(std::lround(loadParam(routingParam_, 0.0f)))));
+
+    p.macros.texture = loadParam(macroTextureParam_, 0.50f);
+    p.macros.warmth = loadParam(macroWarmthParam_, 0.50f);
+    p.macros.crunch = loadParam(macroCrunchParam_, 0.50f);
+    p.macros.weight = loadParam(macroWeightParam_, 0.50f);
+    p.macros.movement = loadParam(macroMovementParam_, 0.50f);
+    p.macros.tone = loadParam(macroToneParam_, 0.50f);
 
     p.tape.enabled = loadParam(tapeEnabledParam_, 1.0f) >= 0.5f;
     p.tape.personality = static_cast<dsp::TapePersonality>(
@@ -348,6 +388,55 @@ void ChonkboxAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
 juce::AudioProcessorEditor* ChonkboxAudioProcessor::createEditor()
 {
     return new ChonkboxAudioProcessorEditor(*this);
+}
+
+int ChonkboxAudioProcessor::getNumPrograms()
+{
+    return std::max(1, presetManager_.getNumPresets());
+}
+
+int ChonkboxAudioProcessor::getCurrentProgram()
+{
+    return juce::jlimit(0, getNumPrograms() - 1, presetManager_.getCurrentIndex());
+}
+
+void ChonkboxAudioProcessor::setCurrentProgram(int index)
+{
+    presetManager_.loadPreset(juce::jlimit(0, getNumPrograms() - 1, index));
+}
+
+const juce::String ChonkboxAudioProcessor::getProgramName(int index)
+{
+    return presetManager_.getPresetName(index);
+}
+
+void ChonkboxAudioProcessor::selectSlotA()
+{
+    if (!slotBActive_)
+        return;
+    slotBState_ = apvts_.copyState();
+    slotBActive_ = false;
+    if (slotAState_.isValid())
+        apvts_.replaceState(slotAState_.createCopy());
+}
+
+void ChonkboxAudioProcessor::selectSlotB()
+{
+    if (slotBActive_)
+        return;
+    slotAState_ = apvts_.copyState();
+    slotBActive_ = true;
+    if (slotBState_.isValid())
+        apvts_.replaceState(slotBState_.createCopy());
+}
+
+void ChonkboxAudioProcessor::copyActiveSlotToOther()
+{
+    auto copy = apvts_.copyState();
+    if (slotBActive_)
+        slotAState_ = copy;
+    else
+        slotBState_ = copy;
 }
 
 void ChonkboxAudioProcessor::getStateInformation(juce::MemoryBlock& destData)

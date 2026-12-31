@@ -12,9 +12,10 @@ namespace chonkbox
 class ChonkboxAudioProcessor;
 
 /**
- * Functional Phase 3 audition editor with tabbed access to all 6 DSP modules.
+ * Functional Phase 4 audition editor with Preset browser, A/B compare, Routing,
+ * 6 global macros, live VU/GR readout, and tabbed access to all 6 DSP modules.
  * Strictly displays "CHONKBOX" uppercase with no tagline.
- * (Full single-panel vintage hardware GUI is scheduled for Phase 5.)
+ * (Full brushed-hardware UI makeover is Phase 5.)
  */
 class ChonkboxAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                            private juce::Timer
@@ -52,21 +53,42 @@ private:
     void addKnob(ModuleTab tab, const char* paramId, const juce::String& title);
     void addChoice(ModuleTab tab, const char* paramId, const juce::String& title, const juce::StringArray& items);
     void addToggle(ModuleTab tab, const char* paramId, const juce::String& title);
+    void addMacroKnob(const char* paramId, const juce::String& title, size_t idx);
     void setActiveTab(ModuleTab tab);
     void layoutActiveTab();
+    void updatePresetLabel();
     void timerCallback() override;
 
     ChonkboxAudioProcessor& processor_;
     ModuleTab activeTab_ = ModuleTab::Tape;
 
-    // Global top strip
+    // Top bar: Preset browser, A/B, Bypass
+    juce::TextButton prevPresetButton_{ "<" };
+    juce::TextButton nextPresetButton_{ ">" };
+    juce::Label presetNameLabel_;
+    juce::ComboBox categoryBox_;
+    juce::TextButton slotAButton_{ "A" };
+    juce::TextButton slotBButton_{ "B" };
+    juce::TextButton copySlotButton_{ "A>B" };
+    juce::ToggleButton bypassButton_{ "BYPASS" };
+
+    // Global gain/mix strip
     juce::Slider inputGainSlider_;
     juce::Slider mixSlider_;
     juce::Slider outputGainSlider_;
-    juce::ToggleButton bypassButton_{ "BYPASS" };
     juce::Label inputLabel_{ {}, "INPUT" };
     juce::Label mixLabel_{ {}, "MIX" };
     juce::Label outputLabel_{ {}, "OUTPUT" };
+
+    // 6 Macro knobs
+    std::array<juce::Slider, 6> macroSliders_;
+    std::array<juce::Label, 6> macroLabels_;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 6> macroAttachments_;
+
+    // Routing selector
+    juce::Label routingLabel_{ {}, "ROUTING" };
+    juce::ComboBox routingBox_;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> routingAttachment_;
 
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
@@ -80,6 +102,8 @@ private:
     std::vector<ControlSlot> controls_;
 
     float currentGrDb_ = 0.0f;
+    float currentVuL_ = 0.0f;
+    float currentVuR_ = 0.0f;
     juce::String lcdTitle_{ "VINTAGE TAPE" };
     juce::String lcdSub_{ "Module 01" };
 

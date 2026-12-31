@@ -57,6 +57,7 @@ target_link_libraries(chonkbox_dsp PRIVATE chonkbox_warnings)
 # ---------------------------------------------------------------------------
 set(CHONKBOX_PLUGIN_SOURCES
     src/plugin/PluginProcessor.cpp
+    src/plugin/PresetManager.cpp
     src/ui/PluginEditor.cpp
 )
 
@@ -143,6 +144,7 @@ if(CHONKBOX_BUILD_TESTS)
     # Headless plugin integration tests
     add_executable(chonkbox_integration_tests
         tests/integration/PluginIntegrationTests.cpp
+        tests/unit/IntegrationEngineTests.cpp
         ${CHONKBOX_PLUGIN_SOURCES}
     )
     target_include_directories(chonkbox_integration_tests PRIVATE

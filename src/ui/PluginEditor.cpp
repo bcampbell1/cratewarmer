@@ -21,7 +21,7 @@ const juce::Colour kBorder{ 0xff343336 };
 void styleRotary(juce::Slider& slider)
 {
     slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 78, 17);
+    slider.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 70, 15);
     slider.setColour(juce::Slider::rotarySliderFillColourId, kAmber);
     slider.setColour(juce::Slider::rotarySliderOutlineColourId, kBorder);
     slider.setColour(juce::Slider::thumbColourId, kIvory);
@@ -29,11 +29,70 @@ void styleRotary(juce::Slider& slider)
     slider.setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     slider.setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
 }
+
+void styleSmallButton(juce::TextButton& btn)
+{
+    btn.setColour(juce::TextButton::buttonColourId, kPanelInner);
+    btn.setColour(juce::TextButton::buttonOnColourId, kAmberDim);
+    btn.setColour(juce::TextButton::textColourOffId, kIvory);
+    btn.setColour(juce::TextButton::textColourOnId, kIvory);
+}
 } // namespace
 
 ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcessor& proc)
     : AudioProcessorEditor(&proc), processor_(proc)
 {
+    auto& apvts = processor_.getAPVTS();
+
+    // Top bar preset browser & A/B compare
+    styleSmallButton(prevPresetButton_);
+    styleSmallButton(nextPresetButton_);
+    styleSmallButton(slotAButton_);
+    styleSmallButton(slotBButton_);
+    styleSmallButton(copySlotButton_);
+
+    prevPresetButton_.onClick = [this] {
+        processor_.getPresetManager().loadPrevInCategory(categoryBox_.getText());
+        updatePresetLabel();
+    };
+    nextPresetButton_.onClick = [this] {
+        processor_.getPresetManager().loadNextInCategory(categoryBox_.getText());
+        updatePresetLabel();
+    };
+    slotAButton_.onClick = [this] {
+        processor_.selectSlotA();
+        slotAButton_.setColour(juce::TextButton::buttonColourId, kAmberDim);
+        slotBButton_.setColour(juce::TextButton::buttonColourId, kPanelInner);
+    };
+    slotBButton_.onClick = [this] {
+        processor_.selectSlotB();
+        slotBButton_.setColour(juce::TextButton::buttonColourId, kAmberDim);
+        slotAButton_.setColour(juce::TextButton::buttonColourId, kPanelInner);
+    };
+    copySlotButton_.onClick = [this] { processor_.copyActiveSlotToOther(); };
+
+    slotAButton_.setColour(juce::TextButton::buttonColourId, processor_.isSlotBActive() ? kPanelInner : kAmberDim);
+    slotBButton_.setColour(juce::TextButton::buttonColourId, processor_.isSlotBActive() ? kAmberDim : kPanelInner);
+
+    presetNameLabel_.setJustificationType(juce::Justification::centred);
+    presetNameLabel_.setColour(juce::Label::backgroundColourId, kLcdBg);
+    presetNameLabel_.setColour(juce::Label::outlineColourId, kAmberDim);
+    presetNameLabel_.setColour(juce::Label::textColourId, kAmber);
+    presetNameLabel_.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
+
+    categoryBox_.addItemList(processor_.getPresetManager().getCategories(), 1);
+    categoryBox_.setSelectedId(1, juce::dontSendNotification);
+    categoryBox_.setColour(juce::ComboBox::backgroundColourId, kPanelInner);
+    categoryBox_.setColour(juce::ComboBox::textColourId, kIvory);
+    categoryBox_.setColour(juce::ComboBox::outlineColourId, kBorder);
+    categoryBox_.setColour(juce::ComboBox::arrowColourId, kAmber);
+
+    for (auto* c : std::initializer_list<juce::Component*>{
+             &prevPresetButton_, &nextPresetButton_, &presetNameLabel_,
+             &categoryBox_, &slotAButton_, &slotBButton_, &copySlotButton_ })
+        addAndMakeVisible(*c);
+
+    // Global controls
     styleRotary(inputGainSlider_);
     styleRotary(mixSlider_);
     styleRotary(outputGainSlider_);
@@ -42,7 +101,7 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     {
         lbl->setJustificationType(juce::Justification::centred);
         lbl->setColour(juce::Label::textColourId, kIvory);
-        lbl->setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+        lbl->setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
         addAndMakeVisible(*lbl);
     }
 
@@ -55,12 +114,36 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     addAndMakeVisible(outputGainSlider_);
     addAndMakeVisible(bypassButton_);
 
-    auto& apvts = processor_.getAPVTS();
     inputAttachment_ = std::make_unique<SliderAttachment>(apvts, params::kInputGainDb, inputGainSlider_);
     mixAttachment_ = std::make_unique<SliderAttachment>(apvts, params::kMix, mixSlider_);
     outputAttachment_ = std::make_unique<SliderAttachment>(apvts, params::kOutputGainDb, outputGainSlider_);
     bypassAttachment_ = std::make_unique<ButtonAttachment>(apvts, params::kBypass, bypassButton_);
 
+    // 6 Macros
+    addMacroKnob(params::kMacroTexture, "TEXTURE", 0);
+    addMacroKnob(params::kMacroWarmth, "WARMTH", 1);
+    addMacroKnob(params::kMacroCrunch, "CRUNCH", 2);
+    addMacroKnob(params::kMacroWeight, "WEIGHT", 3);
+    addMacroKnob(params::kMacroMovement, "MOVEMENT", 4);
+    addMacroKnob(params::kMacroTone, "TONE", 5);
+
+    // Routing selector
+    routingLabel_.setJustificationType(juce::Justification::centredLeft);
+    routingLabel_.setColour(juce::Label::textColourId, kMuted);
+    routingLabel_.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+    routingBox_.addItemList({
+        "Classic Console", "Sampler First", "Warm Bus Glue",
+        "Analog Punch", "Lo-Fi Tape Print", "Clean Color"
+    }, 1);
+    routingBox_.setColour(juce::ComboBox::backgroundColourId, kPanelInner);
+    routingBox_.setColour(juce::ComboBox::textColourId, kAmber);
+    routingBox_.setColour(juce::ComboBox::outlineColourId, kBorder);
+    routingBox_.setColour(juce::ComboBox::arrowColourId, kAmber);
+    routingAttachment_ = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(apvts, params::kRouting, routingBox_);
+    addAndMakeVisible(routingLabel_);
+    addAndMakeVisible(routingBox_);
+
+    // Tabs
     const std::array<const char*, 6> tabNames{ "TAPE", "SAMPLER", "SATURATION", "TONE", "DYNAMICS", "MOVEMENT" };
     for (size_t i = 0; i < tabButtons_.size(); ++i)
     {
@@ -134,14 +217,29 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     addKnob(ModuleTab::Movement, params::kMovWidth, "WIDTH");
     addKnob(ModuleTab::Movement, params::kMovSeed, "SEED");
 
-    setSize(760, 480);
+    updatePresetLabel();
+    setSize(860, 560);
     setActiveTab(ModuleTab::Tape);
-    startTimerHz(20);
+    startTimerHz(25);
 }
 
 ChonkboxAudioProcessorEditor::~ChonkboxAudioProcessorEditor()
 {
     stopTimer();
+}
+
+void ChonkboxAudioProcessorEditor::addMacroKnob(const char* paramId, const juce::String& title, size_t idx)
+{
+    auto& slider = macroSliders_[idx];
+    auto& label = macroLabels_[idx];
+    styleRotary(slider);
+    label.setText(title, juce::dontSendNotification);
+    label.setJustificationType(juce::Justification::centred);
+    label.setColour(juce::Label::textColourId, idx == 0 ? kAmber : kIvory);
+    label.setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
+    macroAttachments_[idx] = std::make_unique<SliderAttachment>(processor_.getAPVTS(), paramId, slider);
+    addAndMakeVisible(label);
+    addAndMakeVisible(slider);
 }
 
 void ChonkboxAudioProcessorEditor::addKnob(ModuleTab tab, const char* paramId, const juce::String& title)
@@ -152,11 +250,9 @@ void ChonkboxAudioProcessorEditor::addKnob(ModuleTab tab, const char* paramId, c
     slot.label->setJustificationType(juce::Justification::centred);
     slot.label->setColour(juce::Label::textColourId, kIvory);
     slot.label->setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
-
     slot.slider = std::make_unique<juce::Slider>();
     styleRotary(*slot.slider);
     slot.sliderAtt = std::make_unique<SliderAttachment>(processor_.getAPVTS(), paramId, *slot.slider);
-
     addAndMakeVisible(*slot.label);
     addAndMakeVisible(*slot.slider);
     controls_.push_back(std::move(slot));
@@ -170,7 +266,6 @@ void ChonkboxAudioProcessorEditor::addChoice(ModuleTab tab, const char* paramId,
     slot.label->setJustificationType(juce::Justification::centredLeft);
     slot.label->setColour(juce::Label::textColourId, kMuted);
     slot.label->setFont(juce::Font(juce::FontOptions(10.0f, juce::Font::bold)));
-
     slot.combo = std::make_unique<juce::ComboBox>();
     slot.combo->addItemList(items, 1);
     slot.combo->setColour(juce::ComboBox::backgroundColourId, kPanelInner);
@@ -178,7 +273,6 @@ void ChonkboxAudioProcessorEditor::addChoice(ModuleTab tab, const char* paramId,
     slot.combo->setColour(juce::ComboBox::outlineColourId, kBorder);
     slot.combo->setColour(juce::ComboBox::arrowColourId, kAmber);
     slot.comboAtt = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(processor_.getAPVTS(), paramId, *slot.combo);
-
     addAndMakeVisible(*slot.label);
     addAndMakeVisible(*slot.combo);
     controls_.push_back(std::move(slot));
@@ -193,9 +287,13 @@ void ChonkboxAudioProcessorEditor::addToggle(ModuleTab tab, const char* paramId,
     slot.toggle->setColour(juce::ToggleButton::tickColourId, kAmber);
     slot.toggle->setColour(juce::ToggleButton::tickDisabledColourId, kMuted);
     slot.buttonAtt = std::make_unique<ButtonAttachment>(processor_.getAPVTS(), paramId, *slot.toggle);
-
     addAndMakeVisible(*slot.toggle);
     controls_.push_back(std::move(slot));
+}
+
+void ChonkboxAudioProcessorEditor::updatePresetLabel()
+{
+    presetNameLabel_.setText(processor_.getPresetManager().getCurrentName(), juce::dontSendNotification);
 }
 
 void ChonkboxAudioProcessorEditor::setActiveTab(ModuleTab tab)
@@ -204,7 +302,6 @@ void ChonkboxAudioProcessorEditor::setActiveTab(ModuleTab tab)
     for (size_t i = 0; i < tabButtons_.size(); ++i)
     {
         const bool isCurrent = (static_cast<int>(i) == static_cast<int>(tab));
-        tabButtons_[i].setToggleState(isCurrent, juce::dontSendNotification);
         tabButtons_[i].setColour(juce::TextButton::buttonColourId, isCurrent ? kAmberDim : kPanelInner);
         tabButtons_[i].setColour(juce::TextButton::textColourOffId, isCurrent ? kIvory : kMuted);
     }
@@ -226,41 +323,33 @@ void ChonkboxAudioProcessorEditor::layoutActiveTab()
 
     const int bayLeft = 40;
     const int bayRight = getWidth() - 40;
-    const int topRowY = 238;
-    int choiceX = 120;
+    const int topRowY = 266;
+    int choiceX = 122;
     int knobCount = 0;
 
-    // Position toggle & choices across top bar of module bay
     for (auto& slot : controls_)
     {
         if (slot.tab != activeTab_) continue;
-        if (slot.toggle)
-        {
-            slot.toggle->setBounds(bayLeft, topRowY + 12, 62, 26);
-        }
+        if (slot.toggle) slot.toggle->setBounds(bayLeft, topRowY + 12, 62, 26);
         else if (slot.combo)
         {
-            slot.label->setBounds(choiceX, topRowY - 2, 148, 14);
-            slot.combo->setBounds(choiceX, topRowY + 14, 148, 26);
-            choiceX += 164;
+            slot.label->setBounds(choiceX, topRowY - 2, 152, 14);
+            slot.combo->setBounds(choiceX, topRowY + 14, 152, 26);
+            choiceX += 168;
         }
-        else if (slot.slider)
-        {
-            ++knobCount;
-        }
+        else if (slot.slider) ++knobCount;
     }
 
-    // Position knobs evenly in a clean centered grid (max 4 per row)
     if (knobCount > 0)
     {
         const int maxPerRow = (knobCount <= 5) ? knobCount : 4;
         const int knobW = 104;
-        const int knobH = 86;
-        const int labelH = 15;
-        const int gapX = 28;
-        const int rowGap = 10;
+        const int knobH = 82;
+        const int labelH = 14;
+        const int gapX = 32;
+        const int rowGap = 8;
         const int totalRows = (knobCount + maxPerRow - 1) / maxPerRow;
-        const int gridStartY = (totalRows == 1) ? 316 : 290;
+        const int gridStartY = (totalRows == 1) ? 350 : 318;
 
         int idx = 0;
         for (auto& slot : controls_)
@@ -283,73 +372,64 @@ void ChonkboxAudioProcessorEditor::layoutActiveTab()
 
 void ChonkboxAudioProcessorEditor::timerCallback()
 {
-    const auto& apvts = processor_.getAPVTS();
-    const float gr = processor_.getGainReductionDb();
-    bool needsRepaint = (std::abs(gr - currentGrDb_) > 0.05f);
-    currentGrDb_ = gr;
+    const auto meters = processor_.getMeters();
+    currentGrDb_ = meters.grDb;
+    currentVuL_ = meters.vuL;
+    currentVuR_ = meters.vuR;
 
+    const auto& apvts = processor_.getAPVTS();
     juce::String title, sub;
     switch (activeTab_)
     {
         case ModuleTab::Tape:
         {
-            const int pIdx = static_cast<int>(std::lround(apvts.getRawParameterValue(params::kTapePersonality)->load()));
-            const int sIdx = static_cast<int>(std::lround(apvts.getRawParameterValue(params::kTapeSpeed)->load()));
             const char* pNames[] = { "STUDIO TAPE", "VINTAGE TAPE", "SATURATED TAPE" };
             const char* sNames[] = { "7.5 ips", "15 ips", "30 ips" };
-            title = pNames[juce::jlimit(0, 2, pIdx)];
-            sub = juce::String("Hysteresis 2x OS  |  ") + sNames[juce::jlimit(0, 2, sIdx)];
+            const int pIdx = juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kTapePersonality)->load())));
+            const int sIdx = juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kTapeSpeed)->load())));
+            title = pNames[pIdx];
+            sub = juce::String("Hysteresis 2x OS | ") + sNames[sIdx];
             break;
         }
         case ModuleTab::Sampler:
         {
-            const int mIdx = static_cast<int>(std::lround(apvts.getRawParameterValue(params::kSamplerModel)->load()));
+            const char* mNames[] = { "SP-1200", "MPC60", "S950" };
+            const int mIdx = juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kSamplerModel)->load())));
             const float bits = apvts.getRawParameterValue(params::kSamplerBitDepth)->load();
             const float rateKhz = apvts.getRawParameterValue(params::kSamplerRateHz)->load() / 1000.0f;
-            const char* mNames[] = { "SP-1200", "MPC60", "S950" };
-            const char* aNames[] = { "linear PCM", "companded", "Butterworth-6" };
-            title = mNames[juce::jlimit(0, 2, mIdx)];
-            sub = juce::String(bits, 1) + " bit " + aNames[juce::jlimit(0, 2, mIdx)] + " | " + juce::String(rateKhz, 2) + " kHz";
+            title = mNames[mIdx];
+            sub = juce::String(bits, 1) + " bit | " + juce::String(rateKhz, 2) + " kHz";
             break;
         }
         case ModuleTab::Saturation:
         {
-            const int mIdx = static_cast<int>(std::lround(apvts.getRawParameterValue(params::kSatModel)->load()));
             const char* names[] = { "TUBE", "TRANSFORMER", "TRANSISTOR", "CONSOLE" };
-            title = names[juce::jlimit(0, 3, mIdx)];
-            sub = "2x OS harmonic coloration";
+            const int mIdx = juce::jlimit(0, 3, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kSatModel)->load())));
+            title = names[mIdx];
+            sub = "2x OS saturation";
             break;
         }
         case ModuleTab::Tone:
         {
-            const int pIdx = static_cast<int>(std::lround(apvts.getRawParameterValue(params::kTonePlacement)->load()));
             const char* names[] = { "PRE", "POST", "SPLIT" };
-            title = juce::String("TONE  [") + names[juce::jlimit(0, 2, pIdx)] + "]";
-            sub = "Vintage EQ & TPT filters";
+            const int pIdx = juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kTonePlacement)->load())));
+            title = juce::String("TONE [") + names[pIdx] + "]";
+            sub = "Vintage EQ & filters";
             break;
         }
         case ModuleTab::Dynamics:
             title = "DYNAMICS";
-            sub = "GR: -" + juce::String(currentGrDb_, 1) + " dB";
+            sub = "GR -" + juce::String(currentGrDb_, 1) + " dB";
             break;
         case ModuleTab::Movement:
-        {
-            const int seed = static_cast<int>(std::lround(apvts.getRawParameterValue(params::kMovSeed)->load()));
             title = "MOVEMENT";
-            sub = "Seed: " + juce::String(seed) + "  |  cubic wow/flutter";
+            sub = "Seed " + juce::String(static_cast<int>(std::lround(apvts.getRawParameterValue(params::kMovSeed)->load())));
             break;
-        }
     }
 
-    if (title != lcdTitle_ || sub != lcdSub_)
-    {
-        lcdTitle_ = title;
-        lcdSub_ = sub;
-        needsRepaint = true;
-    }
-
-    if (needsRepaint)
-        repaint(28, 178, getWidth() - 56, 56);
+    lcdTitle_ = title;
+    lcdSub_ = sub;
+    repaint();
 }
 
 void ChonkboxAudioProcessorEditor::paint(juce::Graphics& g)
@@ -362,69 +442,94 @@ void ChonkboxAudioProcessorEditor::paint(juce::Graphics& g)
     g.setColour(kBorder);
     g.drawRoundedRectangle(outerPanel, 6.0f, 1.0f);
 
-    // Brand header — always uppercase, NO tagline.
+    // Brand header — ALWAYS uppercase, NO tagline.
     g.setColour(kIvory);
-    g.setFont(juce::Font(juce::FontOptions(24.0f, juce::Font::bold)));
-    g.drawText("CHONKBOX", 28, 20, 260, 30, juce::Justification::centredLeft, false);
+    g.setFont(juce::Font(juce::FontOptions(22.0f, juce::Font::bold)));
+    g.drawText("CHONKBOX", 26, 18, 160, 28, juce::Justification::centredLeft, false);
 
     g.setColour(kAmber);
-    g.fillRect(28, 56, getWidth() - 56, 2);
+    g.fillRect(26, 52, getWidth() - 52, 2);
 
-    // Live amber GR readout in top bar
-    g.setColour(kLcdBg);
-    g.fillRoundedRectangle(static_cast<float>(getWidth() - 238), 22.0f, 108.0f, 26.0f, 4.0f);
-    g.setColour(kAmberDim);
-    g.drawRoundedRectangle(static_cast<float>(getWidth() - 238), 22.0f, 108.0f, 26.0f, 4.0f, 1.0f);
-    g.setColour(kAmber);
-    g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
-    g.drawText("GR  -" + juce::String(currentGrDb_, 1) + " dB", getWidth() - 234, 22, 100, 26, juce::Justification::centred, false);
+    // Simple dual stereo VU bar indicators next to OUTPUT
+    const float vuX = static_cast<float>(getWidth() - 102);
+    const float vuY = 76.0f;
+    const float barW = 72.0f;
+    const auto drawBar = [&](float y, float level, const char* label) {
+        g.setColour(kMuted);
+        g.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+        g.drawText(label, static_cast<int>(vuX - 14), static_cast<int>(y - 1), 12, 12, juce::Justification::centred, false);
+        g.setColour(kLcdBg);
+        g.fillRoundedRectangle(vuX, y, barW, 10.0f, 2.0f);
+        const float fill = juce::jlimit(0.0f, 1.0f, level * 1.4f);
+        g.setColour(fill > 0.85f ? juce::Colours::orangered : kAmber);
+        g.fillRoundedRectangle(vuX, y, barW * fill, 10.0f, 2.0f);
+    };
+    drawBar(vuY, currentVuL_, "L");
+    drawBar(vuY + 18.0f, currentVuR_, "R");
+    drawBar(vuY + 36.0f, juce::jlimit(0.0f, 1.0f, currentGrDb_ / 18.0f), "G");
 
-    // Main active module bay
-    const auto bay = juce::Rectangle<float>(28.0f, 222.0f, static_cast<float>(getWidth() - 56), 232.0f);
+    // Module bay
+    const auto bay = juce::Rectangle<float>(26.0f, 250.0f, static_cast<float>(getWidth() - 52), 266.0f);
     g.setColour(kBayBg);
     g.fillRoundedRectangle(bay, 6.0f);
     g.setColour(kBorder);
     g.drawRoundedRectangle(bay, 6.0f, 1.0f);
 
-    // Module status LCD strip above bay
-    const auto lcd = juce::Rectangle<float>(440.0f, 184.0f, static_cast<float>(getWidth() - 468), 32.0f);
+    // Active module LCD pill above bay
+    const auto lcd = juce::Rectangle<float>(470.0f, 212.0f, static_cast<float>(getWidth() - 496), 30.0f);
     g.setColour(kLcdBg);
     g.fillRoundedRectangle(lcd, 4.0f);
     g.setColour(kAmberDim);
     g.drawRoundedRectangle(lcd, 4.0f, 1.0f);
     g.setColour(kAmber);
-    g.setFont(juce::Font(juce::FontOptions(12.0f, juce::Font::bold)));
-    g.drawText(lcdTitle_ + "   •   " + lcdSub_, lcd.toNearestInt().reduced(8, 0), juce::Justification::centredRight, false);
+    g.setFont(juce::Font(juce::FontOptions(11.0f, juce::Font::bold)));
+    g.drawText(lcdTitle_ + "  •  " + lcdSub_, lcd.toNearestInt().reduced(8, 0), juce::Justification::centredRight, false);
 }
 
 void ChonkboxAudioProcessorEditor::resized()
 {
-    bypassButton_.setBounds(getWidth() - 118, 22, 90, 26);
+    // Top bar: Preset browser, A/B, Bypass
+    prevPresetButton_.setBounds(190, 20, 26, 24);
+    presetNameLabel_.setBounds(220, 20, 210, 24);
+    nextPresetButton_.setBounds(434, 20, 26, 24);
+    categoryBox_.setBounds(468, 20, 112, 24);
+    slotAButton_.setBounds(590, 20, 28, 24);
+    slotBButton_.setBounds(620, 20, 28, 24);
+    copySlotButton_.setBounds(650, 20, 42, 24);
+    bypassButton_.setBounds(getWidth() - 108, 19, 82, 26);
 
-    // Global gain/mix strip
-    const int stripY = 66;
-    const int knobW = 104;
-    const int knobH = 82;
-    const int labelH = 15;
-    const int stripSpacing = 84;
-    const int stripStartX = (getWidth() - (3 * knobW + 2 * stripSpacing)) / 2;
+    // Macro strip (left) + Global strip (right)
+    const int stripY = 64;
+    const int mW = 78;
+    const int mH = 74;
+    const int labelH = 14;
+    for (size_t i = 0; i < macroSliders_.size(); ++i)
+    {
+        const int x = 26 + static_cast<int>(i) * (mW + 2);
+        macroLabels_[i].setBounds(x, stripY, mW, labelH);
+        macroSliders_[i].setBounds(x, stripY + labelH, mW, mH);
+    }
 
-    inputLabel_.setBounds(stripStartX, stripY, knobW, labelH);
-    inputGainSlider_.setBounds(stripStartX, stripY + labelH, knobW, knobH);
+    const int gStart = 516;
+    const int gW = 74;
+    inputLabel_.setBounds(gStart, stripY, gW, labelH);
+    inputGainSlider_.setBounds(gStart, stripY + labelH, gW, mH);
+    mixLabel_.setBounds(gStart + gW + 2, stripY, gW, labelH);
+    mixSlider_.setBounds(gStart + gW + 2, stripY + labelH, gW, mH);
+    outputLabel_.setBounds(gStart + 2 * (gW + 2), stripY, gW, labelH);
+    outputGainSlider_.setBounds(gStart + 2 * (gW + 2), stripY + labelH, gW, mH);
 
-    mixLabel_.setBounds(stripStartX + knobW + stripSpacing, stripY, knobW, labelH);
-    mixSlider_.setBounds(stripStartX + knobW + stripSpacing, stripY + labelH, knobW, knobH);
-
-    outputLabel_.setBounds(stripStartX + 2 * (knobW + stripSpacing), stripY, knobW, labelH);
-    outputGainSlider_.setBounds(stripStartX + 2 * (knobW + stripSpacing), stripY + labelH, knobW, knobH);
-
-    // Tab bar row
-    const int tabY = 186;
-    const int tabH = 28;
-    const int tabW = 66;
+    // Tabs row
+    const int tabY = 214;
+    const int tabH = 26;
+    const int tabW = 70;
     const int tabGap = 3;
     for (size_t i = 0; i < tabButtons_.size(); ++i)
-        tabButtons_[i].setBounds(28 + static_cast<int>(i) * (tabW + tabGap), tabY, tabW, tabH);
+        tabButtons_[i].setBounds(26 + static_cast<int>(i) * (tabW + tabGap), tabY, tabW, tabH);
+
+    // Bottom routing bar
+    routingLabel_.setBounds(28, 526, 70, 20);
+    routingBox_.setBounds(96, 524, 190, 24);
 
     layoutActiveTab();
 }

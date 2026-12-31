@@ -67,7 +67,8 @@ double SaturationModule::shapeSample(SaturationModel model,
                                      double odd) noexcept
 {
     const double preGain = 1.0 + drive * (model == SaturationModel::Console ? 2.2 : 5.5);
-    const double bias = even * (0.18 + character * 0.20);
+    // Gate asymmetry smoothly near exact silence so idle/reset tracks never emit a DC step thump.
+    const double bias = even * (0.18 + character * 0.20) * std::tanh(std::abs(x) * 8.0);
     const double oddBoost = 1.0 + odd * 1.4;
     double y = 0.0;
 
@@ -121,7 +122,9 @@ double SaturationModule::shapeSample(SaturationModel model,
             const double d = preGain * (0.85 + character * 0.35);
             const double s = x * d + bias * 0.35;
             const double comp = s - (0.22 + 0.15 * odd) * std::tanh(s * 0.8) * s * s;
-            y = std::tanh(comp * 0.85) / std::max(0.75, std::tanh(d * 0.75));
+            const double b0 = bias * 0.35;
+            const double comp0 = b0 - (0.22 + 0.15 * odd) * std::tanh(b0 * 0.8) * b0 * b0;
+            y = (std::tanh(comp * 0.85) - std::tanh(comp0 * 0.85)) / std::max(0.75, std::tanh(d * 0.75));
             break;
         }
     }

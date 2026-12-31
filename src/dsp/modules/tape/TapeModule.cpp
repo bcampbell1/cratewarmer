@@ -201,7 +201,7 @@ double TapeModule::processHysteresis(size_t ch, double H, double k, double c,
     st.dM_prev = k2;
 
     // Blend magnetic hysteresis memory smoothly with static Langevin soft-clip for rock-solid response.
-    const double cleanSat = std::tanh(hIn * 0.95);
+    const double cleanSat = std::tanh(hIn * 0.95) - std::tanh(biasOffset * 0.95);
     const double hystNorm = mNew / std::max(0.25, M_s);
     return 0.62 * hystNorm + 0.38 * cleanSat;
 }
@@ -263,7 +263,8 @@ float TapeModule::processSample(int channel, float input) noexcept
     const double c = 0.12 + bias01 * 0.48;         // Higher bias -> more linear reversible magnetization
     const double alpha = 1.2e-3 + (1.0 - bias01) * 2.0e-3;
     const double M_s = 1.05 + (1.0 - satBase) * 0.45;
-    const double biasOffset = harm01 * 0.18;
+    // Gate DC asymmetry smoothly at absolute silence so idle tracks stay dead quiet (no DC step thump).
+    const double biasOffset = harm01 * 0.18 * std::tanh(std::abs(H_in) * 8.0);
 
     double up0 = 0.0, up1 = 0.0;
     oversamplers_[ch].upsample(H_in, up0, up1);

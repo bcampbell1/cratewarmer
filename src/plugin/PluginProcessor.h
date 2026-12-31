@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dsp/engine/ChonkboxEngine.h"
+#include "plugin/PresetManager.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -32,14 +33,10 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram(int index) override { juce::ignoreUnused(index); }
-    const juce::String getProgramName(int index) override
-    {
-        juce::ignoreUnused(index);
-        return "Balanced Vintage";
-    }
+    int getNumPrograms() override;
+    int getCurrentProgram() override;
+    void setCurrentProgram(int index) override;
+    const juce::String getProgramName(int index) override;
     void changeProgramName(int index, const juce::String& newName) override
     {
         juce::ignoreUnused(index, newName);
@@ -50,7 +47,16 @@ public:
 
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts_; }
     const juce::AudioProcessorValueTreeState& getAPVTS() const noexcept { return apvts_; }
+    PresetManager& getPresetManager() noexcept { return presetManager_; }
+
+    // A/B state comparison slots
+    void selectSlotA();
+    void selectSlotB();
+    void copyActiveSlotToOther();
+    [[nodiscard]] bool isSlotBActive() const noexcept { return slotBActive_; }
+
     [[nodiscard]] float getGainReductionDb() const noexcept { return engine_.getGainReductionDb(); }
+    [[nodiscard]] dsp::MeterSnapshot getMeters() const noexcept { return engine_.getMeters(); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -65,6 +71,15 @@ private:
     std::atomic<float>* outputGainParam_ = nullptr;
     std::atomic<float>* mixParam_ = nullptr;
     std::atomic<float>* bypassParam_ = nullptr;
+    std::atomic<float>* routingParam_ = nullptr;
+
+    // Global macros
+    std::atomic<float>* macroTextureParam_ = nullptr;
+    std::atomic<float>* macroWarmthParam_ = nullptr;
+    std::atomic<float>* macroCrunchParam_ = nullptr;
+    std::atomic<float>* macroWeightParam_ = nullptr;
+    std::atomic<float>* macroMovementParam_ = nullptr;
+    std::atomic<float>* macroToneParam_ = nullptr;
 
     // Tape
     std::atomic<float>* tapeEnabledParam_ = nullptr;
@@ -127,6 +142,11 @@ private:
     std::atomic<float>* movSeedParam_ = nullptr;
 
     dsp::ChonkboxEngine engine_;
+    PresetManager presetManager_;
+
+    juce::ValueTree slotAState_;
+    juce::ValueTree slotBState_;
+    bool slotBActive_ = false;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChonkboxAudioProcessor)
 };
