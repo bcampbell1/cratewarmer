@@ -63,6 +63,7 @@ void TapeModule::reset() noexcept
     {
         const size_t idx = static_cast<size_t>(ch);
         oversamplers_[idx].reset();
+        dryOversamplers_[idx].reset();
         hyst_[idx].reset();
         headBump_[idx].reset();
         preEmph_[idx].reset();
@@ -295,11 +296,15 @@ float TapeModule::processSample(int channel, float input) noexcept
         wet *= gr * (1.0 + 0.18 * comp01);
     }
 
+    double dry0 = 0.0, dry1 = 0.0;
+    dryOversamplers_[ch].upsample(static_cast<double>(safeIn), dry0, dry1);
+    const double dryAligned = dryOversamplers_[ch].downsample(dry0, dry1);
+
     // De-emphasis + HF spacing loss + DC blocker.
     wet = dcBlockers_[ch].process(hfLoss_[ch].processLowPass(deEmph_[ch].process(wet)));
 
-    const double mixed = static_cast<double>(safeIn) + static_cast<double>(mix) * (wet - static_cast<double>(safeIn));
-    const double out = static_cast<double>(safeIn) + static_cast<double>(active) * (mixed - static_cast<double>(safeIn));
+    const double mixed = dryAligned + static_cast<double>(mix) * (wet - dryAligned);
+    const double out = dryAligned + static_cast<double>(active) * (mixed - dryAligned);
     return sanitizeSample(static_cast<float>(out));
 }
 } // namespace cratewarmer::dsp

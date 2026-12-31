@@ -13,13 +13,12 @@ AboutOverlay::AboutOverlay()
 {
     setWantsKeyboardFocus(true);
 
-    githubLink_.setFont(makeRetroFont(11.0f, true), false, juce::Justification::centred);
-    githubLink_.setColour(juce::HyperlinkButton::textColourId, Palette::kPhosphorBright);
+    githubLink_.setFont(makeRetroFont(10.8f, true), false, juce::Justification::centred);
+    githubLink_.setColour(juce::HyperlinkButton::textColourId, Palette::kCrimson);
     githubLink_.setTooltip("opens the CRATEWARMER github repository in your browser.");
     addAndMakeVisible(githubLink_);
 
-    closeBtn_.setColour(juce::TextButton::buttonColourId, Palette::kPanelRecessed);
-    closeBtn_.setColour(juce::TextButton::textColourOffId, Palette::kIvory);
+    closeBtn_.setComponentID("darkKey");
     closeBtn_.onClick = [this] {
         if (onCloseRequested)
             onCloseRequested();
@@ -45,49 +44,28 @@ bool AboutOverlay::keyPressed(const juce::KeyPress& key)
 
 void AboutOverlay::paint(juce::Graphics& g)
 {
-    // Dim backdrop over plugin rack
-    g.fillAll(juce::Colour(0xc8080c0a));
+    g.fillAll(juce::Colour(0xa816191b));
 
-    // Hardware chassis card
-    g.setColour(juce::Colour(0xf2161b18));
-    g.fillRoundedRectangle(dialogBounds_, 6.0f);
-    g.setColour(Palette::kPhosphor.withAlpha(0.85f));
-    g.drawRoundedRectangle(dialogBounds_.reduced(0.5f), 6.0f, 1.3f);
+    drawMpcPanel(g, dialogBounds_, 5.0f, false);
 
-    // Corner screws
-    const float inset = 10.0f;
-    drawHardwareScrew(g, dialogBounds_.getX() + inset, dialogBounds_.getY() + inset, 3.4f);
-    drawHardwareScrew(g, dialogBounds_.getRight() - inset, dialogBounds_.getY() + inset, 3.4f);
-    drawHardwareScrew(g, dialogBounds_.getX() + inset, dialogBounds_.getBottom() - inset, 3.4f);
-    drawHardwareScrew(g, dialogBounds_.getRight() - inset, dialogBounds_.getBottom() - inset, 3.4f);
+    // Dark charcoal MPC header band with 2px crimson stripe & pure Option A wordmark (no logo, no tagline)
+    const auto headerRect = dialogBounds_.withHeight(58.0f);
+    drawDarkBand(g, headerRect, 5.0f, true);
 
-    // Header: 3D milk crate logo + uppercase CRATEWARMER (no tagline!) + version
     const int dx = static_cast<int>(dialogBounds_.getX());
     const int dy = static_cast<int>(dialogBounds_.getY());
     const int dw = static_cast<int>(dialogBounds_.getWidth());
 
-    drawMilkCrateLogo(g, { dialogBounds_.getX() + 24.0f, dialogBounds_.getY() + 16.0f, 36.0f, 36.0f });
-    g.setColour(Palette::kIvory);
-    g.setFont(makeRetroFont(20.0f, true));
-    g.drawText("CRATEWARMER", dx + 68, dy + 17, 220, 26, juce::Justification::centredLeft, false);
+    g.setColour(Palette::kWordmarkLight);
+    g.setFont(makeWordmarkFont(20.0f));
+    g.drawText("CRATEWARMER", dx + 20, dy + 10, 260, 24, juce::Justification::centredLeft, false);
 
-    g.setColour(Palette::kPhosphor);
-    g.setFont(makeRetroFont(9.5f, true));
-    g.drawText("by crates  |  v0.2.0", dx + 68, dy + 42, 240, 14, juce::Justification::centredLeft, false);
+    g.setColour(Palette::kTeal);
+    g.setFont(makeRetroFont(9.0f, true));
+    g.drawText("by crates  |  v0.3.0", dx + 20, dy + 35, 240, 14, juce::Justification::centredLeft, false);
 
-    g.setColour(Palette::kPhosphorDim.withAlpha(0.55f));
-    g.drawHorizontalLine(dy + 64, dialogBounds_.getX() + 18.0f, dialogBounds_.getRight() - 18.0f);
-
-    // Recessed dusty phosphor green CRT readout panel
-    g.setColour(Palette::kLcdBg);
-    g.fillRoundedRectangle(crtBounds_, 4.0f);
-    g.setColour(Palette::kPhosphorDim.withAlpha(0.75f));
-    g.drawRoundedRectangle(crtBounds_.reduced(0.5f), 4.0f, 1.0f);
-
-    // Subtle CRT scanlines inside the readout box
-    g.setColour(juce::Colour(0x16000000));
-    for (int y = static_cast<int>(crtBounds_.getY()) + 3; y < static_cast<int>(crtBounds_.getBottom()) - 2; y += 3)
-        g.drawHorizontalLine(y, crtBounds_.getX() + 2.0f, crtBounds_.getRight() - 2.0f);
+    // Recessed backlit teal-slate MPC60 II LCD readout
+    drawLcdWell(g, crtBounds_, 3.5f, true);
 
     struct InfoRow
     {
@@ -98,8 +76,8 @@ void AboutOverlay::paint(juce::Graphics& g)
         { "built by",   "crates" },
         { "built with", "google antigravity" },
         { "models",     "gemini helium & gemini 4 neon" },
-        { "built on",   "december 30, 2026" },
-        { "engine",     "c++20 / juce 8 / cmake (0-sample latency)" },
+        { "built on",   "december 31, 2026" },
+        { "engine",     "c++20 / juce 8 / cmake (0-sample latency default)" },
         { "formats",    "macos vst3 & au  |  windows vst3  |  linux vst3 & lv2" }
     };
 
@@ -109,35 +87,33 @@ void AboutOverlay::paint(juce::Graphics& g)
 
     for (const auto& row : kRows)
     {
-        g.setColour(Palette::kPhosphor);
-        g.setFont(makeRetroFont(10.0f, true));
-        g.drawText(row.key, cx, ry, 96, 18, juce::Justification::centredLeft, false);
+        g.setColour(Palette::kTeal);
+        g.setFont(makeRetroFont(9.8f, true));
+        g.drawText(row.key, cx, ry, 92, 18, juce::Justification::centredLeft, false);
 
-        g.setColour(Palette::kPhosphorDim);
-        g.drawText(":", cx + 96, ry, 12, 18, juce::Justification::centred, false);
+        g.setColour(Palette::kTealMuted);
+        g.drawText(":", cx + 92, ry, 12, 18, juce::Justification::centred, false);
 
-        g.setColour(Palette::kIvory);
-        g.setFont(makeRetroFont(10.2f, false));
-        g.drawText(row.value, cx + 112, ry, cw - 112, 18, juce::Justification::centredLeft, true);
+        g.setColour(Palette::kTealBright);
+        g.setFont(makeRetroFont(9.8f, false));
+        g.drawText(row.value, cx + 108, ry, cw - 108, 18, juce::Justification::centredLeft, true);
 
-        ry += 24;
+        ry += 23;
     }
 
-    // Subtle divider + build summary inside CRT
-    g.setColour(Palette::kPhosphorDim.withAlpha(0.4f));
-    g.drawHorizontalLine(ry + 6, crtBounds_.getX() + 14.0f, crtBounds_.getRight() - 14.0f);
+    g.setColour(Palette::kLcdGrid);
+    g.drawHorizontalLine(ry + 5, crtBounds_.getX() + 14.0f, crtBounds_.getRight() - 14.0f);
 
-    g.setColour(Palette::kIvoryMuted);
-    g.setFont(makeRetroFont(9.4f, false));
+    g.setColour(Palette::kTealMuted);
+    g.setFont(makeRetroFont(9.0f, false));
     g.drawFittedText(
         "built by crates with google antigravity (gemini helium & gemini 4 neon) in december 2026. "
         "drag any module header left or right to reorder the signal chain; hover any control for help.",
-        cx, ry + 14, cw, 34, juce::Justification::centredLeft, 3);
+        cx, ry + 12, cw, 34, juce::Justification::centredLeft, 3);
 
-    // GitHub label above hyperlink
-    g.setColour(Palette::kIvoryMuted);
-    g.setFont(makeRetroFont(9.2f, true));
-    g.drawText("github repository", dx + 22, static_cast<int>(crtBounds_.getBottom()) + 12,
+    g.setColour(Palette::kInkSub);
+    g.setFont(makeRetroFont(8.8f, true));
+    g.drawText("github repository", dx + 22, static_cast<int>(crtBounds_.getBottom()) + 10,
                dw - 44, 14, juce::Justification::centred, false);
 }
 
@@ -153,12 +129,12 @@ void AboutOverlay::resized()
     const int dy = static_cast<int>(dialogBounds_.getY());
     const int dw = static_cast<int>(dialogBounds_.getWidth());
 
-    closeBtn_.setBounds(dx + dw - 88, dy + 22, 66, 26);
-    crtBounds_ = { dialogBounds_.getX() + 20.0f,
-                   dialogBounds_.getY() + 76.0f,
-                   dialogBounds_.getWidth() - 40.0f,
+    closeBtn_.setBounds(dx + dw - 84, dy + 16, 66, 25);
+    crtBounds_ = { dialogBounds_.getX() + 18.0f,
+                   dialogBounds_.getY() + 72.0f,
+                   dialogBounds_.getWidth() - 36.0f,
                    214.0f };
 
-    githubLink_.setBounds(dx + 24, static_cast<int>(crtBounds_.getBottom()) + 28, dw - 48, 24);
+    githubLink_.setBounds(dx + 24, static_cast<int>(crtBounds_.getBottom()) + 26, dw - 48, 24);
 }
 } // namespace cratewarmer::ui

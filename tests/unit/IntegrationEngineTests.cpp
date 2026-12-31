@@ -934,3 +934,207 @@ TEST_CASE("Phase 3: PitchTune Grain/Clean pitch shifting, Mono Auto-Tune snap, a
         REQUIRE(tel.detectedMinor == true);
     }
 }
+
+TEST_CASE("Factory Preset DSP Audit: loudness, peak safety, HF balance, latency, and recall", "[integration][preset_audit]")
+{
+    constexpr double fs = 48000.0;
+    constexpr int blockSize = 512;
+    constexpr int numBlocks = 64; // ~0.68 s so RMS auto-gain, pitch, and dynamics settle cleanly
+    constexpr int totalSamples = blockSize * numBlocks;
+    constexpr int measureStart = totalSamples / 2;
+
+    // 1. Full-spectrum studio loop calibrated to -18.0 dBFS RMS
+    std::vector<float> loopSig(static_cast<size_t>(totalSamples));
+    {
+        double sq = 0.0;
+        for (int i = 0; i < totalSamples; ++i)
+        {
+            const float t = static_cast<float>(i) / static_cast<float>(fs);
+            const float s = 0.34f * std::sin(2.0f * std::numbers::pi_v<float> * 72.0f * t)
+                          + 0.30f * std::sin(2.0f * std::numbers::pi_v<float> * 235.0f * t)
+                          + 0.24f * std::sin(2.0f * std::numbers::pi_v<float> * 980.0f * t)
+                          + 0.18f * std::sin(2.0f * std::numbers::pi_v<float> * 3200.0f * t)
+                          + 0.14f * std::sin(2.0f * std::numbers::pi_v<float> * 7800.0f * t);
+            loopSig[static_cast<size_t>(i)] = s;
+            sq += static_cast<double>(s) * static_cast<double>(s);
+        }
+        const float curRms = static_cast<float>(std::sqrt(sq / static_cast<double>(totalSamples)));
+        const float targetRms = std::pow(10.0f, -18.0f / 20.0f);
+        const float g = targetRms / std::max(1.0e-6f, curRms);
+        for (float& x : loopSig) x *= g;
+    }
+
+    // 2. Transient drum break calibrated to -18.0 dBFS RMS
+    std::vector<float> drumSig(static_cast<size_t>(totalSamples));
+    {
+        double sq = 0.0;
+        for (int i = 0; i < totalSamples; ++i)
+        {
+            const int beatPos = i % 12000; // 4 hits/sec @ 120 BPM 8ths
+            const float tHit = static_cast<float>(beatPos) / static_cast<float>(fs);
+            const bool isKick = ((i / 12000) % 2 == 0);
+            float s = 0.0f;
+            if (isKick)
+            {
+                const float env = std::exp(-tHit * 18.0f);
+                const float pitch = 52.0f + 95.0f * std::exp(-tHit * 38.0f);
+                s = env * std::sin(2.0f * std::numbers::pi_v<float> * pitch * tHit);
+            }
+            else
+            {
+                const float env = std::exp(-tHit * 24.0f);
+                const float body = std::sin(2.0f * std::numbers::pi_v<float> * 210.0f * tHit);
+                const float snap = std::sin(2.0f * std::numbers::pi_v<float> * 3400.0f * tHit)
+                                 + 0.7f * std::sin(2.0f * std::numbers::pi_v<float> * 7200.0f * tHit);
+                s = env * (0.65f * body + 0.35f * snap);
+            }
+            drumSig[static_cast<size_t>(i)] = s;
+            sq += static_cast<double>(s) * static_cast<double>(s);
+        }
+        const float curRms = static_cast<float>(std::sqrt(sq / static_cast<double>(totalSamples)));
+        const float targetRms = std::pow(10.0f, -18.0f / 20.0f);
+        const float g = targetRms / std::max(1.0e-6f, curRms);
+        for (float& x : drumSig) x *= g;
+    }
+
+    auto measureToneRms = [&](cratewarmer::CratewarmerAudioProcessor& proc, double hz) -> double {
+        proc.prepareToPlay(fs, blockSize);
+        const float amp = std::pow(10.0f, -18.0f / 20.0f) * std::sqrt(2.0f);
+        double sq = 0.0;
+        int counted = 0;
+        juce::AudioBuffer<float> buf(2, blockSize);
+        juce::MidiBuffer midi;
+        for (int b = 0; b < 32; ++b)
+        {
+            for (int i = 0; i < blockSize; ++i)
+            {
+                const int idx = b * blockSize + i;
+                const float s = amp * std::sin(2.0f * std::numbers::pi_v<float> * static_cast<float>(hz) * static_cast<float>(idx) / static_cast<float>(fs));
+                buf.setSample(0, i, s);
+                buf.setSample(1, i, s);
+            }
+            proc.processBlock(buf, midi);
+            if (b >= 16)
+            {
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    const double y = static_cast<double>(buf.getSample(0, i));
+                    sq += y * y;
+                    ++counted;
+                }
+            }
+        }
+        return std::sqrt(sq / std::max(1, counted));
+    };
+
+    cratewarmer::CratewarmerAudioProcessor proc;
+    const int numPresets = proc.getNumPrograms();
+    REQUIRE(numPresets >= 38);
+
+    const auto validCats = proc.getPresetManager().getCategories();
+    std::vector<juce::String> seenNames;
+
+    std::printf("\n=== CRATEWARMER FACTORY PRESET DSP AUDIT (%d presets) ===\n", numPresets);
+    std::printf("%-3s %-24s %-16s %7s %7s %7s %7s %6s %5s\n",
+                "#", "Name", "Category", "LoopdB", "PkDb", "DrumdB", "8k/250", "AutoG", "Lat");
+
+    for (int p = 0; p < numPresets; ++p)
+    {
+        proc.setCurrentProgram(p);
+        const auto& entry = proc.getPresetManager().getAllPresets()[static_cast<size_t>(p)];
+        REQUIRE(entry.isFactory);
+        REQUIRE(entry.name.isNotEmpty());
+        REQUIRE(entry.description.isNotEmpty());
+        REQUIRE(validCats.contains(entry.category));
+        for (const auto& prev : seenNames)
+            REQUIRE_FALSE(prev.equalsIgnoreCase(entry.name));
+        seenNames.push_back(entry.name);
+
+        auto runSignal = [&](const std::vector<float>& in) {
+            proc.prepareToPlay(fs, blockSize);
+            juce::AudioBuffer<float> buf(2, blockSize);
+            juce::MidiBuffer midi;
+            double inSq = 0.0, outSq = 0.0;
+            float peak = 0.0f;
+            int counted = 0;
+            for (int b = 0; b < numBlocks; ++b)
+            {
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    const float x = in[static_cast<size_t>(b * blockSize + i)];
+                    buf.setSample(0, i, x);
+                    buf.setSample(1, i, x);
+                }
+                proc.processBlock(buf, midi);
+                for (int i = 0; i < blockSize; ++i)
+                {
+                    const float yL = buf.getSample(0, i);
+                    const float yR = buf.getSample(1, i);
+                    REQUIRE(std::isfinite(yL));
+                    REQUIRE(std::isfinite(yR));
+                    const int idx = b * blockSize + i;
+                    if (idx >= measureStart)
+                    {
+                        const float x = in[static_cast<size_t>(idx)];
+                        inSq += static_cast<double>(x) * static_cast<double>(x);
+                        outSq += 0.5 * (static_cast<double>(yL) * yL + static_cast<double>(yR) * yR);
+                        peak = std::max({ peak, std::abs(yL), std::abs(yR) });
+                        ++counted;
+                    }
+                }
+            }
+            const double inRms = std::sqrt(inSq / std::max(1, counted));
+            const double outRms = std::sqrt(outSq / std::max(1, counted));
+            const double dRmsDb = 20.0 * std::log10(std::max(1.0e-7, outRms) / std::max(1.0e-7, inRms));
+            const double pkDb = 20.0 * std::log10(std::max(1.0e-7f, peak));
+            return std::tuple<double, double, float>{ dRmsDb, pkDb, proc.getMeters().autoGainDb };
+        };
+
+        const auto [loopDb, loopPk, agDb] = runSignal(loopSig);
+        const auto [drumDb, drumPk, drumAg] = runSignal(drumSig);
+        const double rms250 = measureToneRms(proc, 250.0);
+        const double rms8k = measureToneRms(proc, 8000.0);
+        const double tiltDb = 20.0 * std::log10(std::max(1.0e-7, rms8k) / std::max(1.0e-7, rms250));
+        const int lat = proc.getLatencySamples();
+
+        std::printf("%-3d %-24s %-16s %+7.2f %7.2f %+7.2f %+7.2f %+6.2f %5d\n",
+                    p,
+                    entry.name.toRawUTF8(),
+                    entry.category.toRawUTF8(),
+                    loopDb, loopPk, drumDb, tiltDb, agDb, lat);
+
+        REQUIRE(loopPk < 0.0);
+        REQUIRE(drumPk < 0.0);
+        REQUIRE(loopDb > -1.5);
+        REQUIRE(loopDb < 2.0);
+        if (entry.category == "Clean")
+            REQUIRE(tiltDb > -2.5);
+        else if (entry.category == "Tape & Mix Bus")
+            REQUIRE(tiltDb > -5.5);
+    }
+
+    // Regression guard: 50% parallel Tape & Saturation mix must NEVER comb-cancel 8 kHz!
+    {
+        TapeModule tape;
+        tape.prepare(fs);
+        TapeParams tp;
+        tp.enabled = true;
+        tp.personality = TapePersonality::Studio;
+        tp.speed = TapeSpeed::Ips30;
+        tp.drive = 0.20f;
+        tp.mix = 0.50f;
+        tape.setParams(tp);
+        tape.reset();
+
+        double sq = 0.0;
+        for (int i = 0; i < 4000; ++i)
+        {
+            const float x = 0.2f * std::sin(2.0f * std::numbers::pi_v<float> * 8000.0f * static_cast<float>(i) / static_cast<float>(fs));
+            const float y = tape.processSample(0, x);
+            if (i >= 1000) sq += static_cast<double>(y) * static_cast<double>(y);
+        }
+        const double outRms = std::sqrt(sq / 3000.0);
+        const double inRms = 0.2 / std::sqrt(2.0);
+        REQUIRE(20.0 * std::log10(outRms / inRms) > -2.5);
+    }
+}

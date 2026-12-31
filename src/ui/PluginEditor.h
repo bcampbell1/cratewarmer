@@ -19,13 +19,14 @@ namespace cratewarmer
 class CratewarmerAudioProcessor;
 
 /**
- * Dusty phosphor green 1988 drum-sampler UI for CRATEWARMER (by Crates).
- * - Always uppercase "CRATEWARMER" + 3D angled milk crate logo, NO tagline.
+ * Tactile Minimalist Akai MPC60 II UI for CRATEWARMER (by Crates).
+ * - Always uppercase pure vintage "CRATEWARMER" wordmark (Option A — no logo, no tagline).
  * - All-lowercase Menlo monospace typography across controls, meters, and overlays.
- * - Clean top-to-bottom signal flow:
- *     Pre-chain Pitch & Tune 1U CRT rack -> 6 draggable module bays (left -> right)
- *     -> Master / post-chain & studio metering deck.
- * - Static background caching for silky-smooth 30 Hz audio-reactive CRT visuals.
+ * - Strict 60/30/10 visual hierarchy: stone-grey chassis, charcoal primary knobs,
+ *   pad-grey secondary knobs, backlit teal-slate LCDs, and disciplined Akai crimson accents.
+ * - Cognitive-science UX controls: segmented switches, semitone stepper, horizontal parallel
+ *   mix micro-faders, vertical in/out console faders, bipolar center-origin tick arcs,
+ *   deterministic seed re-roll, context-aware sampler spec badge, and 3-way icon stereo switch.
  */
 class CratewarmerAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                              private juce::Timer
@@ -52,6 +53,14 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
     };
 
+    struct HorizontalMixFader
+    {
+        std::unique_ptr<juce::Slider> slider;
+        std::unique_ptr<juce::Label> nameLabel;
+        std::unique_ptr<juce::Label> pctLabel;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
+    };
+
     struct ComboItem
     {
         std::unique_ptr<juce::ComboBox> box;
@@ -64,18 +73,20 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
     };
 
-    MiniKnob& makeKnob(const char* paramId, const juce::String& title, bool showTextBox = false);
+    MiniKnob& makeKnob(const char* paramId,
+                       const juce::String& title,
+                       const juce::String& knobStyle = "pad",
+                       bool bipolar = false,
+                       bool showTextBox = false);
+    HorizontalMixFader makeHorizontalMixFader(const char* paramId, const juce::String& title, const juce::String& tip);
     ComboItem makeCombo(const char* paramId, const juce::StringArray& items);
     PowerLed makePowerLed(const char* paramId);
-    void placeKnob(MiniKnob& k, int x, int y, int w, int h);
+    void placeKnob(MiniKnob& k, int x, int y, int w, int h, int knobHeightOverride = 0);
+    void placeHorizontalFader(HorizontalMixFader& f, int x, int y, int w);
     void layoutModuleBays();
     void rebuildCachedBackground();
     [[nodiscard]] int hitTestModuleHeaderSlot(juce::Point<float> pos) const noexcept;
     void updatePresetLabel();
-    void updateStereoModeButton();
-    void updateHqButton();
-    void updateFxSyncButton();
-    void updateDynScHpfButton();
     void updateUndoRedoButtons();
     void snapSamplerToNativeSpec();
     void cycleVuCalibration();
@@ -86,10 +97,9 @@ private:
 
     CratewarmerAudioProcessor& processor_;
     ui::CratewarmerLookAndFeel lookAndFeel_;
-    juce::Image steelTexture_;
     juce::Image cachedBg_;
 
-    // Top bar
+    // 3-Zone Dark Charcoal Top Bar
     juce::TextButton prevPresetBtn_{ "<" };
     juce::TextButton presetDisplayBtn_{ "init - clean" };
     juce::TextButton nextPresetBtn_{ ">" };
@@ -98,31 +108,30 @@ private:
     juce::TextButton resetBtn_{ "reset" };
     juce::TextButton undoBtn_{ "undo" };
     juce::TextButton redoBtn_{ "redo" };
-    juce::TextButton slotABtn_{ "a" };
-    juce::TextButton slotBBtn_{ "b" };
+    ui::SegmentedSwitch slotSwitch_{ { "a", "b" }, ui::SegmentedSwitch::Style::DarkCrimson };
     juce::TextButton copySlotBtn_{ "a>b" };
-    juce::TextButton hqBtn_{ "hq 1x" };
-    juce::TextButton scaleBtn_{ "100%" };
+    ui::SegmentedSwitch hqSwitch_{ { "1x", "2x", "4x" }, ui::SegmentedSwitch::Style::DarkTeal };
+    juce::ComboBox scaleCombo_;
     juce::TextButton aboutBtn_{ "about" };
     juce::ToggleButton bypassBtn_{ "bypass" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt_;
-    int scaleMode_ = 1; // 0=85%, 1=100%, 2=115%
 
-    // Pre-chain Vintage Pitch & Tune 1U CRT rack strip
+    // Pre-chain Vintage Pitch & Tune 1U Strip
     PowerLed pitchLed_;
     bool pitchEnabledState_ = false;
     ui::PitchTunerDisplay pitchTunerDisplay_;
-    ComboItem pitchModeCombo_;
+    ui::SegmentedSwitch pitchModeSwitch_{ { "grain", "clean", "tune" }, ui::SegmentedSwitch::Style::LightTeal };
+    ui::SemitoneStepper pitchSemiStepper_;
     ComboItem pitchKeyCombo_;
     ComboItem pitchScaleCombo_;
-    std::vector<std::unique_ptr<MiniKnob>> pitchKnobs_; // [0]=semi, [1]=cents, [2]=formant, [3]=retune
+    std::vector<std::unique_ptr<MiniKnob>> pitchKnobs_; // [0]=cents, [1]=formant, [2]=retune
 
     // Master / post-chain global strip (bottom deck):
-    // [0] texture, [1..5] warmth, crunch, weight, tone, mix, [6..9] ghost, ring, warp, sub
+    // [0] texture (crimson hero), [1..5] warmth, crunch, weight, tone, mix, [6..9] ghost, ring, warp, sub
     std::array<std::unique_ptr<juce::Slider>, 10> topSliders_;
     std::array<std::unique_ptr<juce::Label>, 10> topLabels_;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 10> topAtts_;
-    juce::TextButton fxSyncBtn_{ "free" };
+    ComboItem fxSyncCombo_;
 
     ui::VuMeterComponent vuL_{ "l" };
     ui::VuMeterComponent vuR_{ "r" };
@@ -131,13 +140,15 @@ private:
     ui::LedBarMeterComponent ledMeter_;
     juce::ToggleButton autoGainBtn_{ "auto" };
     juce::ToggleButton softClipBtn_{ "clip" };
-    juce::TextButton stereoModeBtn_{ "stereo" };
+    ui::SegmentedSwitch stereoSwitch_{ { "st", "sub", "m" }, ui::SegmentedSwitch::Style::LightTeal };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoGainAtt_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> softClipAtt_;
+
+    // Vertical console faders for Input & Output directly beside Stereo LED meter
     juce::Slider inputTrimSlider_;
     juce::Slider outputGainSlider_;
-    juce::Label inputTrimLabel_{ {}, "input" };
-    juce::Label outputGainLabel_{ {}, "output" };
+    juce::Label inputTrimLabel_{ {}, "in" };
+    juce::Label outputGainLabel_{ {}, "out" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> inputAtt_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> outputAtt_;
 
@@ -153,35 +164,52 @@ private:
     ui::MovementWaveDisplay movementWaveDisplay_;
 
     ComboItem tapePersCombo_;
-    ComboItem tapeSpeedCombo_;
-    ComboItem samplerModelCombo_;
+    ui::SegmentedSwitch tapeSpeedSwitch_{ { "7.5", "15 ips", "30" }, ui::SegmentedSwitch::Style::LightTeal };
+    ui::SegmentedSwitch samplerModelSwitch_{ { "sp12", "mpc60", "s950" }, ui::SegmentedSwitch::Style::LightTeal };
     juce::TextButton samplerSnapBtn_{ "snap" };
     ComboItem samplerQuantCombo_;
     ComboItem spOutCombo_;
+    ui::SpecBadgeDisplay samplerSpecBadge_;
     ComboItem satModelCombo_;
-    ComboItem tonePlaceCombo_;
+    ui::SegmentedSwitch tonePlaceSwitch_{ { "pre", "split", "post" }, ui::SegmentedSwitch::Style::LightTeal, { 0, 2, 1 } };
     ComboItem dynRatioCombo_;
-    ComboItem movNoiseFlavorCombo_;
-    juce::TextButton dynScHpfBtn_{ "sc 90" };
+    ComboItem dynScHpfCombo_;
     juce::ToggleButton dynExtScBtn_{ "ext" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dynExtScAtt_;
+    ComboItem movNoiseFlavorCombo_;
 
+    // Horizontal parallel mix micro-faders for Tape, Saturation, and Dynamics
+    HorizontalMixFader tapeMixFader_;
+    HorizontalMixFader satMixFader_;
+    HorizontalMixFader dynMixFader_;
+
+    // Deterministic Seed LCD badge + one-click re-roll button in Movement
+    juce::Label movSeedLabel_{ {}, "seed" };
+    ui::SeedRerollControl movSeedControl_;
+
+    // Module rotary knobs:
+    // tape [0..5]: bias, drive, low, high, harm, comp
+    // sampler [6..10]: bits, rate, recon, alias, resmpl
+    // saturation [11..14]: drive, char, even, odd
+    // tone [15..23]: low, mid, high, hpf, lpf, res, mid hz, lo emph, hf soft
+    // dynamics [24..27]: comp, attack, release, density
+    // movement [28..33]: wow, flut, drift, noise, jitter, width
     std::vector<std::unique_ptr<MiniKnob>> moduleKnobs_;
 
-    // Reusable UI-thread scratch buffers for lock-free audio visualization (zero heap allocations)
+    // Reusable UI-thread scratch buffers for lock-free audio visualization
     std::array<float, dsp::CratewarmerEngine::kScopeSize> samplerWaveScratch_{};
     std::array<float, dsp::CratewarmerEngine::kSpecSize> toneSpecScratch_{};
 
-    // Full CRT Overlays (Preset Browser, Save Preset, About)
+    // Matching MPC60 II Overlays
     std::unique_ptr<ui::PresetBrowserOverlay> presetOverlay_;
     std::unique_ptr<ui::SavePresetOverlay> saveOverlay_;
     std::unique_ptr<ui::AboutOverlay> aboutOverlay_;
 
-    // Hover helper text window (parented inside the editor for clean DAW compatibility)
     juce::TooltipWindow tooltipWindow_{ this, 380 };
 
     // Cached panel geometry
     juce::Rectangle<float> pitchStripBounds_;
+    juce::Rectangle<float> autoTuneBoxBounds_;
     std::array<juce::Rectangle<float>, 6> slotBounds_{};   // indexed by visual slot 0..5
     std::array<juce::Rectangle<float>, 6> moduleBounds_{}; // indexed by module id 0..5
     juce::Rectangle<float> masterDeckBounds_;

@@ -3,33 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <numbers>
 
 namespace cratewarmer::ui
 {
 namespace
 {
-void drawCrtScanlines(juce::Graphics& g, juce::Rectangle<float> b)
-{
-    g.setColour(juce::Colour(0x16000000));
-    for (float y = b.getY() + 2.0f; y < b.getBottom() - 1.0f; y += 3.0f)
-        g.drawHorizontalLine(static_cast<int>(y), b.getX() + 1.0f, b.getRight() - 1.0f);
-}
-
-void drawCrtVignette(juce::Graphics& g, juce::Rectangle<float> b, float cornerRadius)
-{
-    juce::ColourGradient vig(juce::Colours::transparentBlack, b.getCentreX(), b.getCentreY(),
-                             juce::Colour(0x55000000), b.getX(), b.getY(), true);
-    g.setGradientFill(vig);
-    g.fillRoundedRectangle(b, cornerRadius);
-
-    juce::ColourGradient glass(juce::Colour(0x14d8f2de), b.getX(), b.getY(),
-                               juce::Colours::transparentWhite, b.getX(), b.getY() + b.getHeight() * 0.42f, false);
-    g.setGradientFill(glass);
-    g.fillRoundedRectangle(b, cornerRadius);
-}
-
-// Piecewise-linear mapping matching the exact painted analog VU tick positions:
+// Piecewise-linear mapping matching the painted analog VU tick positions:
 // -20 VU (0.08), -10 VU (0.28), -7 VU (0.42), -5 VU (0.54), -3 VU (0.66), 0 VU (0.78), +3 VU (0.94)
 float vuDbToDialPos(float vuDb) noexcept
 {
@@ -49,10 +30,502 @@ float vuDbToDialPos(float vuDb) noexcept
     }
     return 1.0f;
 }
+
+uint32_t nextDeterministicSeed(uint32_t cur) noexcept
+{
+    // Xorshift32 into [1, 9999]
+    uint32_t x = cur ^ 0x9e3779b9U;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    int next = static_cast<int>(x % 9999U) + 1;
+    if (next == static_cast<int>(cur))
+        next = (next % 9999) + 1;
+    return static_cast<uint32_t>(next);
+}
 } // namespace
 
 // ============================================================================
-// VuMeterComponent (Studio-Calibrated 0 VU = -18 / -14 / -12 dBFS)
+// SegmentedSwitch (2- or 3-Way Tactile Radio Switch with Optional Vector Icons)
+// ============================================================================
+SegmentedSwitch::SegmentedSwitch(juce::StringArray labels, Style style, std::vector<int> valueMap)
+    : labels_(std::move(labels)), valueMap_(std::move(valueMap)), style_(style)
+{
+    if (valueMap_.size() != static_cast<size_t>(labels_.size()))
+    {
+        valueMap_.clear();
+        for (int i = 0; i < labels_.size(); ++i)
+            valueMap_.push_back(i);
+    }
+    if (!valueMap_.empty())
+        selectedValue_ = valueMap_.front();
+}
+
+void SegmentedSwitch::setSelectedValue(int value, bool notify)
+{
+    if (selectedValue_ == value)
+        return;
+    selectedValue_ = value;
+    repaint();
+    if (notify && onValueChanged)
+        onValueChanged(selectedValue_);
+}
+
+int SegmentedSwitch::segmentAtX(float x) const noexcept
+{
+    const int n = labels_.size();
+    if (n <= 0)
+        return -1;
+    const float segW = static_cast<float>(getWidth()) / static_cast<float>(n);
+    return juce::jlimit(0, n - 1, static_cast<int>(std::floor(x / std::max(1.0f, segW))));
+}
+
+int SegmentedSwitch::valueToSegment(int value) const noexcept
+{
+    for (size_t i = 0; i < valueMap_.size(); ++i)
+    {
+        if (valueMap_[i] == value)
+            return static_cast<int>(i);
+    }
+    return 0;
+}
+
+void SegmentedSwitch::mouseDown(const juce::MouseEvent& e)
+{
+    if (!isEnabled())
+        return;
+    const int seg = segmentAtX(e.position.x);
+    if (seg >= 0 && seg < static_cast<int>(valueMap_.size()))
+    {
+        const int newVal = valueMap_[static_cast<size_t>(seg)];
+        if (newVal != selectedValue_)
+        {
+            selectedValue_ = newVal;
+            repaint();
+            if (onValueChanged)
+                onValueChanged(selectedValue_);
+        }
+    }
+}
+
+void SegmentedSwitch::mouseMove(const juce::MouseEvent& e)
+{
+    const int seg = segmentAtX(e.position.x);
+    if (seg != hoverSeg_)
+    {
+        hoverSeg_ = seg;
+        repaint();
+    }
+}
+
+void SegmentedSwitch::mouseExit(const juce::MouseEvent&)
+{
+    if (hoverSeg_ != -1)
+    {
+        hoverSeg_ = -1;
+        repaint();
+    }
+}
+
+void SegmentedSwitch::paint(juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat().reduced(0.5f);
+    const bool dark = (style_ != Style::LightTeal);
+    const int n = labels_.size();
+    if (n <= 0)
+        return;
+
+    // Outer recessed well
+    g.setColour(dark ? juce::Colour(0xff1d2023) : juce::Colour(0xffc3bfb5));
+    g.fillRoundedRectangle(b, 3.0f);
+
+    const int activeSeg = valueToSegment(selectedValue_);
+    const float segW = b.getWidth() / static_cast<float>(n);
+
+    {
+        juce::Graphics::ScopedSaveState ss(g);
+        juce::Path clip;
+        clip.addRoundedRectangle(b, 3.0f);
+        g.reduceClipRegion(clip);
+
+        for (int i = 0; i < n; ++i)
+        {
+            const juce::Rectangle<float> segRect(b.getX() + static_cast<float>(i) * segW, b.getY(), segW, b.getHeight());
+            const bool isActive = (i == activeSeg);
+            const bool isHover = (i == hoverSeg_ && !isActive && isEnabled());
+
+            if (isActive)
+            {
+                if (style_ == Style::DarkCrimson)
+                {
+                    juce::ColourGradient grad(juce::Colour(0xffce4138), segRect.getX(), segRect.getY(),
+                                              juce::Colour(0xffbd372e), segRect.getX(), segRect.getBottom(), false);
+                    g.setGradientFill(grad);
+                }
+                else if (dark)
+                {
+                    juce::ColourGradient grad(juce::Colour(0xff43484d), segRect.getX(), segRect.getY(),
+                                              juce::Colour(0xff363b3f), segRect.getX(), segRect.getBottom(), false);
+                    g.setGradientFill(grad);
+                }
+                else
+                {
+                    juce::ColourGradient grad(Palette::kComboTop, segRect.getX(), segRect.getY(),
+                                              Palette::kDarkBandBot, segRect.getX(), segRect.getBottom(), false);
+                    g.setGradientFill(grad);
+                }
+                g.fillRect(segRect);
+            }
+            else if (isHover)
+            {
+                g.setColour(dark ? juce::Colour(0x18ffffff) : juce::Colour(0x18000000));
+                g.fillRect(segRect);
+            }
+
+            if (i > 0)
+            {
+                g.setColour(dark ? juce::Colour(0xff35393d) : juce::Colour(0xffa4a096));
+                g.drawVerticalLine(static_cast<int>(std::round(segRect.getX())), b.getY() + 1.0f, b.getBottom() - 1.0f);
+            }
+
+            const juce::Colour txtCol = isActive
+                                      ? (style_ == Style::DarkCrimson ? juce::Colour(0xfffaf7f0) : Palette::kTeal)
+                                      : (dark ? juce::Colour(0xff8e9398) : juce::Colour(0xff4e5154));
+
+            g.setColour(txtCol);
+            const auto font = makeRetroFont(8.4f, true);
+            g.setFont(font);
+
+            if (iconPainter)
+            {
+                const float iconW = (i == 0) ? 13.0f : (i == 1 ? 11.0f : 9.0f);
+                const float txtW = juce::GlyphArrangement::getStringWidth(font, labels_[i]);
+                const float gap = 2.5f;
+                const float totalW = iconW + gap + txtW;
+                const float startX = segRect.getCentreX() - totalW * 0.5f;
+                const juce::Rectangle<float> iconRect(startX, segRect.getCentreY() - 5.0f, iconW, 10.0f);
+                iconPainter(g, i, iconRect, txtCol);
+                g.setColour(txtCol);
+                g.drawText(labels_[i],
+                           static_cast<int>(std::round(startX + iconW + gap)),
+                           static_cast<int>(segRect.getY()),
+                           static_cast<int>(std::ceil(txtW + 3.0f)),
+                           static_cast<int>(segRect.getHeight()),
+                           juce::Justification::centredLeft, false);
+            }
+            else
+            {
+                g.drawFittedText(labels_[i], segRect.reduced(2.0f, 1.0f).toNearestInt(),
+                                 juce::Justification::centred, 1);
+            }
+        }
+    }
+
+    g.setColour(dark ? juce::Colour(0xff464b50) : Palette::kLightKeyBorder);
+    g.drawRoundedRectangle(b, 3.0f, 1.0f);
+}
+
+// ============================================================================
+// SemitoneStepper (`-  +0 st  +`)
+// ============================================================================
+SemitoneStepper::SemitoneStepper() = default;
+
+void SemitoneStepper::setSemitones(int st)
+{
+    st = juce::jlimit(-12, 12, st);
+    if (st != semitones_)
+    {
+        semitones_ = st;
+        repaint();
+    }
+}
+
+void SemitoneStepper::mouseMove(const juce::MouseEvent& e)
+{
+    const float w = static_cast<float>(getWidth());
+    const int z = (e.position.x < 22.0f) ? 1 : (e.position.x > w - 22.0f ? 3 : 2);
+    if (z != hoverZone_)
+    {
+        hoverZone_ = z;
+        repaint();
+    }
+}
+
+void SemitoneStepper::mouseExit(const juce::MouseEvent&)
+{
+    if (hoverZone_ != 0)
+    {
+        hoverZone_ = 0;
+        repaint();
+    }
+}
+
+void SemitoneStepper::mouseDown(const juce::MouseEvent& e)
+{
+    if (!isEnabled())
+        return;
+
+    const float w = static_cast<float>(getWidth());
+    if (e.position.x < 22.0f)
+    {
+        draggingCenter_ = false;
+        const int next = juce::jlimit(-12, 12, semitones_ - 1);
+        if (next != semitones_)
+        {
+            semitones_ = next;
+            repaint();
+            if (onChanged) onChanged(semitones_);
+        }
+    }
+    else if (e.position.x > w - 22.0f)
+    {
+        draggingCenter_ = false;
+        const int next = juce::jlimit(-12, 12, semitones_ + 1);
+        if (next != semitones_)
+        {
+            semitones_ = next;
+            repaint();
+            if (onChanged) onChanged(semitones_);
+        }
+    }
+    else
+    {
+        draggingCenter_ = true;
+        dragStartSt_ = semitones_;
+        dragStartY_ = e.position.y;
+    }
+}
+
+void SemitoneStepper::mouseDrag(const juce::MouseEvent& e)
+{
+    if (!draggingCenter_ || !isEnabled())
+        return;
+    const int delta = static_cast<int>(std::lround((dragStartY_ - e.position.y) / 9.0f));
+    const int next = juce::jlimit(-12, 12, dragStartSt_ + delta);
+    if (next != semitones_)
+    {
+        semitones_ = next;
+        repaint();
+        if (onChanged) onChanged(semitones_);
+    }
+}
+
+void SemitoneStepper::mouseDoubleClick(const juce::MouseEvent& e)
+{
+    if (!isEnabled())
+        return;
+    const float w = static_cast<float>(getWidth());
+    if (e.position.x >= 22.0f && e.position.x <= w - 22.0f)
+    {
+        semitones_ = 0;
+        repaint();
+        if (onChanged) onChanged(0);
+    }
+}
+
+void SemitoneStepper::paint(juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat().reduced(0.5f);
+    const float btnW = 22.0f;
+
+    juce::Graphics::ScopedSaveState ss(g);
+    juce::Path clip;
+    clip.addRoundedRectangle(b, 3.0f);
+    g.reduceClipRegion(clip);
+
+    // Minus button
+    const juce::Rectangle<float> leftR(b.getX(), b.getY(), btnW, b.getHeight());
+    const juce::Rectangle<float> rightR(b.getRight() - btnW, b.getY(), btnW, b.getHeight());
+    const juce::Rectangle<float> midR(b.getX() + btnW, b.getY(), b.getWidth() - btnW * 2.0f, b.getHeight());
+
+    auto paintBtn = [&](juce::Rectangle<float> r, const char* sym, bool hov) {
+        juce::ColourGradient grad(hov ? Palette::kLightKeyTop.brighter(0.05f) : Palette::kLightKeyTop,
+                                  r.getX(), r.getY(),
+                                  Palette::kLightKeyBot, r.getX(), r.getBottom(), false);
+        g.setGradientFill(grad);
+        g.fillRect(r);
+        g.setColour(Palette::kInkDark);
+        g.setFont(makeRetroFont(12.0f, true));
+        g.drawText(sym, r.toNearestInt(), juce::Justification::centred, false);
+    };
+
+    paintBtn(leftR, "-", hoverZone_ == 1);
+    paintBtn(rightR, "+", hoverZone_ == 3);
+
+    // Center teal-slate LCD readout
+    g.setColour(Palette::kLcdBoxBg);
+    g.fillRect(midR);
+    g.setColour(juce::Colour(0xff2a3d42));
+    g.drawVerticalLine(static_cast<int>(midR.getX()), b.getY(), b.getBottom());
+    g.drawVerticalLine(static_cast<int>(midR.getRight()), b.getY(), b.getBottom());
+
+    const juce::String valTxt = (semitones_ >= 0 ? "+" : "") + juce::String(semitones_) + " st";
+    g.setColour(semitones_ == 0 ? Palette::kTeal : Palette::kAmber);
+    g.setFont(makeRetroFont(9.0f, true));
+    g.drawText(valTxt, midR.toNearestInt(), juce::Justification::centred, false);
+
+    g.setColour(juce::Colour(0xff7c7970));
+    g.drawRoundedRectangle(b, 3.0f, 1.0f);
+}
+
+// ============================================================================
+// SeedRerollControl (`[ 1987 ] [ ↻ ]`)
+// ============================================================================
+SeedRerollControl::SeedRerollControl() = default;
+
+void SeedRerollControl::setSeed(int seed)
+{
+    seed = juce::jlimit(1, 9999, seed);
+    if (seed != seed_)
+    {
+        seed_ = seed;
+        repaint();
+    }
+}
+
+juce::Rectangle<float> SeedRerollControl::getLcdRect() const noexcept
+{
+    const auto b = getLocalBounds().toFloat();
+    return { b.getX(), b.getY(), std::max(28.0f, b.getWidth() - 28.0f), b.getHeight() };
+}
+
+juce::Rectangle<float> SeedRerollControl::getRerollRect() const noexcept
+{
+    const auto b = getLocalBounds().toFloat();
+    return { b.getRight() - 24.0f, b.getY(), 24.0f, b.getHeight() };
+}
+
+void SeedRerollControl::mouseMove(const juce::MouseEvent& e)
+{
+    const bool hov = getRerollRect().contains(e.position);
+    if (hov != hoverReroll_)
+    {
+        hoverReroll_ = hov;
+        repaint();
+    }
+}
+
+void SeedRerollControl::mouseExit(const juce::MouseEvent&)
+{
+    if (hoverReroll_)
+    {
+        hoverReroll_ = false;
+        repaint();
+    }
+}
+
+void SeedRerollControl::mouseDown(const juce::MouseEvent& e)
+{
+    if (!isEnabled())
+        return;
+
+    if (getRerollRect().contains(e.position))
+    {
+        draggingLcd_ = false;
+        seed_ = static_cast<int>(nextDeterministicSeed(static_cast<uint32_t>(seed_)));
+        repaint();
+        if (onChanged) onChanged(seed_);
+    }
+    else if (getLcdRect().contains(e.position))
+    {
+        draggingLcd_ = true;
+        dragStartSeed_ = seed_;
+        dragStartY_ = e.position.y;
+    }
+}
+
+void SeedRerollControl::mouseDrag(const juce::MouseEvent& e)
+{
+    if (!draggingLcd_ || !isEnabled())
+        return;
+    const int delta = static_cast<int>(std::lround((dragStartY_ - e.position.y) * 4.0f));
+    const int next = juce::jlimit(1, 9999, dragStartSeed_ + delta);
+    if (next != seed_)
+    {
+        seed_ = next;
+        repaint();
+        if (onChanged) onChanged(seed_);
+    }
+}
+
+void SeedRerollControl::mouseDoubleClick(const juce::MouseEvent& e)
+{
+    if (!isEnabled())
+        return;
+    if (getLcdRect().contains(e.position))
+    {
+        seed_ = 1987;
+        repaint();
+        if (onChanged) onChanged(1987);
+    }
+}
+
+void SeedRerollControl::paint(juce::Graphics& g)
+{
+    const auto lcdR = getLcdRect().reduced(0.5f);
+    const auto btnR = getRerollRect().reduced(0.5f);
+
+    // LCD number badge
+    g.setColour(Palette::kLcdBoxBg);
+    g.fillRoundedRectangle(lcdR, 2.5f);
+    g.setColour(juce::Colour(0xff2a3d42));
+    g.drawRoundedRectangle(lcdR, 2.5f, 1.0f);
+    g.setColour(Palette::kTeal);
+    g.setFont(makeRetroFont(9.0f, true));
+    g.drawText(juce::String(seed_), lcdR.toNearestInt(), juce::Justification::centred, false);
+
+    // Tactile re-roll key with crisp vector circular refresh arrow
+    juce::ColourGradient grad(hoverReroll_ ? Palette::kLightKeyTop.brighter(0.05f) : Palette::kLightKeyTop,
+                              btnR.getX(), btnR.getY(),
+                              Palette::kLightKeyBot, btnR.getX(), btnR.getBottom(), false);
+    g.setGradientFill(grad);
+    g.fillRoundedRectangle(btnR, 3.0f);
+    g.setColour(hoverReroll_ ? juce::Colour(0xff6b6860) : Palette::kLightKeyBorder);
+    g.drawRoundedRectangle(btnR, 3.0f, 1.0f);
+
+    const float cx = btnR.getCentreX();
+    const float cy = btnR.getCentreY();
+    const float r = 4.6f;
+    juce::Path arc;
+    arc.addCentredArc(cx, cy, r, r, 0.0f, 0.45f, juce::MathConstants<float>::twoPi - 0.55f, true);
+    g.setColour(Palette::kInkDark);
+    g.strokePath(arc, juce::PathStrokeType(1.35f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+
+    // Arrowhead at top-right of arc
+    const float ax = cx + std::sin(0.45f) * r;
+    const float ay = cy - std::cos(0.45f) * r;
+    juce::Path head;
+    head.addTriangle(ax - 2.2f, ay - 2.2f, ax + 2.4f, ay + 0.4f, ax - 1.2f, ay + 2.4f);
+    g.fillPath(head);
+}
+
+// ============================================================================
+// SpecBadgeDisplay
+// ============================================================================
+void SpecBadgeDisplay::setText(const juce::String& text)
+{
+    if (text_ != text)
+    {
+        text_ = text;
+        repaint();
+    }
+}
+
+void SpecBadgeDisplay::paint(juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat().reduced(0.5f);
+    g.setColour(juce::Colour(0xffc6c2b8));
+    g.fillRoundedRectangle(b, 3.0f);
+    g.setColour(juce::Colour(0xffaaa69c));
+    g.drawRoundedRectangle(b, 3.0f, 1.0f);
+
+    g.setColour(juce::Colour(0xff545658));
+    g.setFont(makeRetroFont(8.2f, true));
+    g.drawFittedText(text_, b.reduced(4.0f, 1.0f).toNearestInt(), juce::Justification::centred, 1);
+}
+
+// ============================================================================
+// VuMeterComponent (Vintage Cream Analog VU + Clickable `-18▾` Micro-Badge)
 // ============================================================================
 VuMeterComponent::VuMeterComponent(juce::String channelLabel)
     : channelLabel_(std::move(channelLabel)) {}
@@ -72,7 +545,7 @@ void VuMeterComponent::mouseDown(const juce::MouseEvent&)
 void VuMeterComponent::setLevel(float rmsLinearLevel)
 {
     const float dbfs = (rmsLinearLevel > 1.0e-5f) ? (20.0f * std::log10(rmsLinearLevel)) : -72.0f;
-    const float vuDb = dbfs - refDb_; // e.g., -18 dBFS => 0 VU!
+    const float vuDb = dbfs - refDb_;
     const float target = vuDbToDialPos(vuDb);
     const float coeff = (target > needlePos_) ? 0.36f : 0.22f;
     needlePos_ += (target - needlePos_) * coeff;
@@ -81,19 +554,23 @@ void VuMeterComponent::setLevel(float rmsLinearLevel)
 
 void VuMeterComponent::paint(juce::Graphics& g)
 {
-    const auto b = getLocalBounds().toFloat().reduced(1.0f);
-    g.setColour(juce::Colour(0xff090b0a));
-    g.fillRoundedRectangle(b, 4.0f);
+    const auto b = getLocalBounds().toFloat().reduced(0.5f);
 
-    const auto face = b.reduced(2.5f);
-    juce::ColourGradient bg(Palette::kVuFaceLight, face.getCentreX(), face.getY() + 6.0f,
-                            Palette::kVuFaceEdge, face.getCentreX(), face.getBottom(), true);
+    // Vintage cream backlit analog face
+    juce::ColourGradient bg(Palette::kVuFaceLight, b.getCentreX(), b.getY(),
+                            Palette::kVuFaceEdge, b.getCentreX(), b.getBottom(), false);
     g.setGradientFill(bg);
-    g.fillRoundedRectangle(face, 2.5f);
+    g.fillRoundedRectangle(b, 3.5f);
 
-    const float cx = face.getCentreX();
-    const float cy = face.getBottom() + face.getHeight() * 0.44f;
-    const float r = face.getHeight() * 1.12f;
+    // Subtle top shadow inside bezel
+    juce::ColourGradient topShad(juce::Colour(0x1f000000), b.getX(), b.getY(),
+                                 juce::Colours::transparentBlack, b.getX(), b.getY() + 6.0f, false);
+    g.setGradientFill(topShad);
+    g.fillRoundedRectangle(b, 3.5f);
+
+    const float cx = b.getCentreX();
+    const float cy = b.getBottom() + b.getHeight() * 0.44f;
+    const float r = b.getHeight() * 1.08f;
     constexpr float aStart = -0.78f;
     constexpr float aEnd = 0.78f;
 
@@ -102,9 +579,9 @@ void VuMeterComponent::paint(juce::Graphics& g)
     arcNorm.addCentredArc(cx, cy, r, r, 0.0f, aStart, aZero, true);
     arcRed.addCentredArc(cx, cy, r, r, 0.0f, aZero, aEnd, true);
 
-    g.setColour(juce::Colour(0xff1e281f));
+    g.setColour(juce::Colour(0xff232629));
     g.strokePath(arcNorm, juce::PathStrokeType(1.3f));
-    g.setColour(Palette::kWarnRed);
+    g.setColour(Palette::kCrimson);
     g.strokePath(arcRed, juce::PathStrokeType(2.2f));
 
     struct Tick { float pos; const char* txt; bool red; };
@@ -113,46 +590,57 @@ void VuMeterComponent::paint(juce::Graphics& g)
         { 0.54f, "-5", false },  { 0.66f, "-3", false },  { 0.78f, "0", false },
         { 0.94f, "+3", true }
     };
-    g.setFont(makeRetroFont(7.0f, true));
+    g.setFont(makeRetroFont(6.5f, true));
     for (const auto& t : ticks)
     {
         const float a = aStart + t.pos * (aEnd - aStart);
-        g.setColour(t.red ? Palette::kWarnRed : juce::Colour(0xff1e281f));
+        g.setColour(t.red ? Palette::kCrimson : juce::Colour(0xff3e4143));
         g.drawLine(cx + std::sin(a) * (r + 1.0f), cy - std::cos(a) * (r + 1.0f),
-                   cx + std::sin(a) * (r - 4.0f), cy - std::cos(a) * (r - 4.0f), 1.0f);
-        g.drawText(t.txt, static_cast<int>(cx + std::sin(a) * (r - 11.5f) - 10),
-                   static_cast<int>(cy - std::cos(a) * (r - 11.5f) - 4), 20, 9,
+                   cx + std::sin(a) * (r - 3.6f), cy - std::cos(a) * (r - 3.6f), 0.95f);
+        g.drawText(t.txt, static_cast<int>(cx + std::sin(a) * (r - 10.5f) - 10),
+                   static_cast<int>(cy - std::cos(a) * (r - 10.5f) - 4), 20, 8,
                    juce::Justification::centred, false);
     }
 
-    g.setColour(juce::Colour(0xff1c261e));
-    g.setFont(makeRetroFont(8.5f, true));
-    g.drawText(channelLabel_, face.toNearestInt().withTrimmedTop(3), juce::Justification::centredTop, false);
-    g.setFont(makeRetroFont(9.5f, true));
-    g.drawText("vu", face.toNearestInt().withTrimmedBottom(6), juce::Justification::centredBottom, false);
+    g.setColour(Palette::kInkDark);
+    g.setFont(makeRetroFont(8.4f, true));
+    g.drawText(channelLabel_, b.toNearestInt().withTrimmedTop(3), juce::Justification::centredTop, false);
+    g.setFont(makeRetroFont(8.8f, true));
+    g.drawText("vu", b.toNearestInt().withTrimmedBottom(5), juce::Justification::centredBottom, false);
 
-    // Subtle calibration reference tag in bottom-right corner (click VU to cycle -18 / -14 / -12)
-    g.setColour(juce::Colour(0x9a1c261e));
-    g.setFont(makeRetroFont(6.8f, true));
-    g.drawText(juce::String(static_cast<int>(std::lround(refDb_))),
-               face.toNearestInt().reduced(4, 3), juce::Justification::bottomRight, false);
+    // Discoverable clickable `-18▾` micro-badge in bottom-right corner
+    const juce::Rectangle<float> badge(b.getRight() - 30.0f, b.getBottom() - 15.0f, 26.0f, 11.5f);
+    g.setColour(juce::Colour(0xffd7d2c3));
+    g.fillRoundedRectangle(badge, 2.0f);
+    g.setColour(juce::Colour(0xff9f9b8e));
+    g.drawRoundedRectangle(badge, 2.0f, 0.75f);
+    g.setColour(juce::Colour(0xff3b3d3f));
+    g.setFont(makeRetroFont(6.3f, true));
+    g.drawText(juce::String(static_cast<int>(std::lround(refDb_))) + "v",
+               badge.toNearestInt(), juce::Justification::centred, false);
 
-    const float needleAngle = aStart + needlePos_ * (aEnd - aStart);
-    const float nx = cx + std::sin(needleAngle) * (r + 3.0f);
-    const float ny = cy - std::cos(needleAngle) * (r + 3.0f);
-    g.setColour(juce::Colour(0x45000000));
-    g.drawLine(cx + 1.2f, cy, nx + 1.2f, ny, 1.8f);
-    g.setColour(needlePos_ >= 0.78f ? juce::Colour(0xff3a1410) : juce::Colour(0xff141915));
-    g.drawLine(cx, cy, nx, ny, 1.45f);
+    // Crisp dark needle
+    {
+        juce::Graphics::ScopedSaveState ss(g);
+        juce::Path clip;
+        clip.addRoundedRectangle(b.reduced(1.0f), 2.5f);
+        g.reduceClipRegion(clip);
 
-    juce::ColourGradient glass(juce::Colour(0x24ffffff), face.getX(), face.getY(),
-                               juce::Colours::transparentWhite, face.getX(), face.getCentreY(), false);
-    g.setGradientFill(glass);
-    g.fillRoundedRectangle(face, 2.5f);
+        const float needleAngle = aStart + needlePos_ * (aEnd - aStart);
+        const float nx = cx + std::sin(needleAngle) * (r + 3.0f);
+        const float ny = cy - std::cos(needleAngle) * (r + 3.0f);
+        g.setColour(juce::Colour(0x28000000));
+        g.drawLine(cx + 1.0f, cy, nx + 1.0f, ny, 1.8f);
+        g.setColour(needlePos_ >= 0.78f ? Palette::kCrimsonDark : juce::Colour(0xff1a1d1f));
+        g.drawLine(cx, cy, nx, ny, 1.55f);
+    }
+
+    g.setColour(Palette::kVuBorder);
+    g.drawRoundedRectangle(b, 3.5f, 1.0f);
 }
 
 // ============================================================================
-// LedBarMeterComponent (Stereo RMS + Peak + Peak-Hold + Clip LED)
+// LedBarMeterComponent (Dark Bezel + Teal / Amber / Crimson LEDs + Peak Hold)
 // ============================================================================
 void LedBarMeterComponent::setLevels(float peakL, float peakR, float rmsL, float rmsR, float clipAmount)
 {
@@ -162,33 +650,13 @@ void LedBarMeterComponent::setLevels(float peakL, float peakR, float rmsL, float
     rmsR_ = juce::jlimit(0.0f, 1.5f, rmsR);
     clipAmt_ = juce::jlimit(0.0f, 1.0f, clipAmount);
 
-    if (peakL_ >= holdL_)
-    {
-        holdL_ = peakL_;
-        holdTimerL_ = 48;
-    }
-    else if (holdTimerL_ > 0)
-    {
-        --holdTimerL_;
-    }
-    else
-    {
-        holdL_ *= 0.92f;
-    }
+    if (peakL_ >= holdL_) { holdL_ = peakL_; holdTimerL_ = 48; }
+    else if (holdTimerL_ > 0) { --holdTimerL_; }
+    else { holdL_ *= 0.92f; }
 
-    if (peakR_ >= holdR_)
-    {
-        holdR_ = peakR_;
-        holdTimerR_ = 48;
-    }
-    else if (holdTimerR_ > 0)
-    {
-        --holdTimerR_;
-    }
-    else
-    {
-        holdR_ *= 0.92f;
-    }
+    if (peakR_ >= holdR_) { holdR_ = peakR_; holdTimerR_ = 48; }
+    else if (holdTimerR_ > 0) { --holdTimerR_; }
+    else { holdR_ *= 0.92f; }
 
     if (peakL_ >= 0.985f || peakR_ >= 0.985f || clipAmt_ > 0.12f)
         clipLatched_ = true;
@@ -215,30 +683,19 @@ void LedBarMeterComponent::mouseDown(const juce::MouseEvent&)
 
 void LedBarMeterComponent::paint(juce::Graphics& g)
 {
-    const auto b = getLocalBounds().toFloat().reduced(1.0f);
-    g.setColour(juce::Colour(0xff0a0e0b));
+    const auto b = getLocalBounds().toFloat().reduced(0.5f);
+    g.setColour(juce::Colour(0xff1b1f22));
     g.fillRoundedRectangle(b, 3.0f);
-    g.setColour(Palette::kPanelBevelLight.withAlpha(0.5f));
-    g.drawRoundedRectangle(b, 3.0f, 0.8f);
+    g.setColour(juce::Colour(0xff2c3135));
+    g.drawRoundedRectangle(b, 3.0f, 1.0f);
 
-    const auto clipRect = juce::Rectangle<float>(b.getX() + 3.0f, b.getY() + 3.0f, b.getWidth() - 6.0f, 7.0f);
-    const bool clipHot = clipLatched_ || (clipAmt_ > 0.06f);
-    g.setColour(clipHot ? Palette::kWarnRed : Palette::kWarnRed.withAlpha(0.14f));
-    g.fillRoundedRectangle(clipRect, 1.5f);
-    if (clipHot)
-    {
-        g.setColour(Palette::kIvory);
-        g.setFont(makeRetroFont(6.5f, true));
-        g.drawText("clip", clipRect.toNearestInt(), juce::Justification::centred, false);
-    }
+    const float barTop = b.getY() + 6.0f;
+    const float barBottom = b.getBottom() - 14.0f;
+    const float barH = std::max(14.0f, barBottom - barTop);
 
-    const float barTop = clipRect.getBottom() + 3.0f;
-    const float barBottom = b.getBottom() - 12.0f;
-    const float barH = std::max(10.0f, barBottom - barTop);
-
-    constexpr int numSegs = 14;
-    const float colW = (b.getWidth() - 11.0f) * 0.5f;
-    const float segGap = 1.4f;
+    constexpr int numSegs = 16;
+    const float colW = (b.getWidth() - 14.0f) * 0.5f;
+    const float segGap = 2.0f;
     const float segH = (barH - segGap * (numSegs - 1)) / numSegs;
 
     auto toNorm = [](float lin) -> float {
@@ -256,42 +713,41 @@ void LedBarMeterComponent::paint(juce::Graphics& g)
         for (int i = 0; i < numSegs; ++i)
         {
             const float y = barBottom - segH - static_cast<float>(i) * (segH + segGap);
-            const juce::Colour onCol = (i >= 12) ? Palette::kWarnRed
-                                     : (i >= 9)  ? Palette::kLedAmber
-                                                 : Palette::kPhosphor;
-
-            if (i < rmsLit)
-                g.setColour(onCol);
-            else if (i < peakLit)
-                g.setColour(onCol.withAlpha(0.45f));
-            else
-                g.setColour(onCol.withAlpha(0.10f));
-
-            g.fillRoundedRectangle(x, y, colW, segH, 1.0f);
+            const bool isTopRed = (i >= 14);
+            const bool isAmber = (i >= 11 && i < 14);
+            const juce::Colour onCol = isTopRed ? Palette::kCrimsonBright
+                                     : (isAmber ? Palette::kAmber : juce::Colour(0xff77e5d3));
 
             if (i == holdSeg)
-            {
-                g.setColour(i >= 12 ? Palette::kWarnRed : Palette::kIvory);
-                g.fillRect(x, y, colW, 1.6f);
-            }
+                g.setColour(isTopRed ? Palette::kCrimsonBright : Palette::kWordmarkLight);
+            else if (i < rmsLit)
+                g.setColour(onCol);
+            else if (i < peakLit)
+                g.setColour(onCol.withAlpha(0.36f));
+            else if (isTopRed)
+                g.setColour(clipLatched_ ? Palette::kCrimsonBright.withAlpha(0.65f) : juce::Colour(0xff442523));
+            else
+                g.setColour(juce::Colour(0xff2b3034));
+
+            g.fillRoundedRectangle(x, y, colW, segH, 1.2f);
         }
     };
 
-    const float xL = b.getX() + 3.5f;
-    const float xR = b.getRight() - 3.5f - colW;
+    const float xL = b.getX() + 5.0f;
+    const float xR = b.getRight() - 5.0f - colW;
     drawCol(xL, peakL_, rmsL_, holdL_);
     drawCol(xR, peakR_, rmsR_, holdR_);
 
-    g.setColour(Palette::kIvoryMuted);
-    g.setFont(makeRetroFont(7.2f, true));
-    g.drawText("l", static_cast<int>(xL), static_cast<int>(barBottom + 1.0f), static_cast<int>(colW), 10,
+    g.setColour(juce::Colour(0xff92989d));
+    g.setFont(makeRetroFont(7.4f, true));
+    g.drawText("l", static_cast<int>(xL), static_cast<int>(barBottom + 2.0f), static_cast<int>(colW), 10,
                juce::Justification::centred, false);
-    g.drawText("r", static_cast<int>(xR), static_cast<int>(barBottom + 1.0f), static_cast<int>(colW), 10,
+    g.drawText("r", static_cast<int>(xR), static_cast<int>(barBottom + 2.0f), static_cast<int>(colW), 10,
                juce::Justification::centred, false);
 }
 
 // ============================================================================
-// OutputTelemetryDisplay (CRT Digital pk / rms / crest / auto Strip)
+// OutputTelemetryDisplay (Clean Backlit Teal-Slate Digital Readout)
 // ============================================================================
 void OutputTelemetryDisplay::setTelemetry(float peakLinear,
                                           float rmsLinear,
@@ -307,19 +763,9 @@ void OutputTelemetryDisplay::setTelemetry(float peakLinear,
     autoGainOn_ = autoGainOn;
     softClipOn_ = softClipOn;
 
-    if (peakInstDb_ >= peakHoldDb_)
-    {
-        peakHoldDb_ = peakInstDb_;
-        peakHoldTimer_ = 60;
-    }
-    else if (peakHoldTimer_ > 0)
-    {
-        --peakHoldTimer_;
-    }
-    else
-    {
-        peakHoldDb_ = std::max(peakInstDb_, peakHoldDb_ - 0.65f);
-    }
+    if (peakInstDb_ >= peakHoldDb_) { peakHoldDb_ = peakInstDb_; peakHoldTimer_ = 60; }
+    else if (peakHoldTimer_ > 0) { --peakHoldTimer_; }
+    else { peakHoldDb_ = std::max(peakInstDb_, peakHoldDb_ - 0.65f); }
 
     if (peakInstDb_ >= -0.25f || clipAmt_ > 0.12f)
         clipLatched_ = true;
@@ -345,120 +791,133 @@ void OutputTelemetryDisplay::mouseDown(const juce::MouseEvent&)
 void OutputTelemetryDisplay::paint(juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat().reduced(0.5f);
-    g.setColour(Palette::kLcdBg);
-    g.fillRoundedRectangle(b, 3.0f);
-    drawCrtScanlines(g, b);
-    drawCrtVignette(g, b, 3.0f);
-    g.setColour(clipLatched_ ? Palette::kWarnRed.withAlpha(0.85f) : Palette::kPhosphorDim.withAlpha(0.75f));
-    g.drawRoundedRectangle(b, 3.0f, 0.9f);
+    drawLcdWell(g, b, 3.0f, true);
+    if (clipLatched_)
+    {
+        g.setColour(Palette::kCrimsonBright.withAlpha(0.85f));
+        g.drawRoundedRectangle(b, 3.0f, 1.0f);
+    }
 
     const auto formatDb = [](float db) -> juce::String {
-        if (db <= -59.0f)
-            return "-inf";
+        if (db <= -59.0f) return "-inf";
         return (db >= 0.0f ? "+" : "") + juce::String(db, 1);
     };
 
     const int x = static_cast<int>(b.getX()) + 7;
     const int halfW = (static_cast<int>(b.getWidth()) - 14) / 2;
-    const int y0 = static_cast<int>(b.getY()) + 2;
+    const int y0 = static_cast<int>(b.getY()) + 3;
     const int y1 = y0 + 13;
 
-    g.setFont(makeRetroFont(8.4f, true));
+    g.setFont(makeRetroFont(8.1f, true));
 
     const bool hotPeak = peakHoldDb_ >= -0.6f;
-    g.setColour(hotPeak ? Palette::kWarnRed : Palette::kIvory);
+    g.setColour(hotPeak ? Palette::kCrimsonBright : Palette::kTealBright);
     g.drawText("pk " + formatDb(peakHoldDb_) + " db", x, y0, halfW, 13, juce::Justification::centredLeft, false);
 
-    g.setColour(Palette::kPhosphorBright);
+    g.setColour(Palette::kTeal);
     g.drawText("rms " + formatDb(rmsDb_) + " db", x + halfW, y0, halfW, 13, juce::Justification::centredRight, false);
 
     const bool hasSig = (rmsDb_ > -52.0f && peakInstDb_ > -52.0f);
     const float crestDb = hasSig ? juce::jlimit(0.0f, 36.0f, peakInstDb_ - rmsDb_) : 0.0f;
-    g.setColour(Palette::kIvoryMuted);
+    g.setColour(Palette::kTealMuted);
     g.drawText(hasSig ? ("crest " + juce::String(crestDb, 1) + " db") : "crest --.- db",
                x, y1, halfW + 4, 13, juce::Justification::centredLeft, false);
 
     if (clipAmt_ > 0.06f && softClipOn_)
     {
-        g.setColour(Palette::kLedAmber);
+        g.setColour(Palette::kAmber);
         g.drawText("soft ceil", x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
     }
     else if (autoGainOn_)
     {
         const juce::String agTxt = "auto " + juce::String(autoGainDb_ >= 0.0f ? "+" : "") + juce::String(autoGainDb_, 1) + "db";
-        g.setColour(std::abs(autoGainDb_) > 0.3f ? Palette::kPhosphor : Palette::kIvoryMuted);
+        g.setColour(std::abs(autoGainDb_) > 0.3f ? Palette::kAmber : Palette::kTealMuted);
         g.drawText(agTxt, x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
     }
     else
     {
-        g.setColour(Palette::kIvoryDim);
+        g.setColour(Palette::kTealDim);
         g.drawText("auto off", x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
     }
 }
 
 // ============================================================================
-// GrArcMeterComponent
+// GrArcMeterComponent (Sleek Horizontal Recessed Teal/Crimson GR Bar: 20..0 dB)
 // ============================================================================
 void GrArcMeterComponent::setState(float grDb, bool enabled)
 {
-    grDb_ += (juce::jlimit(0.0f, 20.0f, enabled ? grDb : 0.0f) - grDb_) * 0.35f;
+    const float target = juce::jlimit(0.0f, 20.0f, enabled ? grDb : 0.0f);
+    grDb_ += (target - grDb_) * 0.35f;
     enabled_ = enabled;
+
+    if (grDb_ >= grPeak_) { grPeak_ = grDb_; peakHoldFrames_ = 28; }
+    else if (peakHoldFrames_ > 0) { --peakHoldFrames_; }
+    else { grPeak_ = std::max(grDb_, grPeak_ - 0.35f); }
+
     repaint();
 }
 
 void GrArcMeterComponent::paint(juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    g.setColour(juce::Colour(0xff090c0a));
-    g.fillRoundedRectangle(b, 4.0f);
+    drawLcdWell(g, b, 3.0f, enabled_);
 
-    const auto face = b.reduced(2.0f);
-    if (enabled_)
+    const auto lblCol = enabled_ ? Palette::kTealMuted : Palette::kTealDim;
+    g.setFont(makeRetroFont(7.6f, true));
+    g.setColour(lblCol);
+    g.drawText("gr db", static_cast<int>(b.getX()) + 8, static_cast<int>(b.getY()) + 4,
+               static_cast<int>(b.getWidth()) - 16, 12, juce::Justification::centredRight, false);
+
+    if (enabled_ && grDb_ > 0.1f)
     {
-        juce::ColourGradient bg(Palette::kVuFaceLight, face.getCentreX(), face.getY() + 6.0f,
-                                Palette::kVuFaceEdge, face.getCentreX(), face.getBottom(), true);
-        g.setGradientFill(bg);
+        g.setColour(Palette::kTeal);
+        g.drawText("-" + juce::String(grDb_, 1) + " db",
+                   static_cast<int>(b.getX()) + 8, static_cast<int>(b.getY()) + 4,
+                   70, 12, juce::Justification::centredLeft, false);
     }
-    else
+
+    // Horizontal recessed GR track (fills right-to-left from 0 dB toward 20 dB!)
+    const juce::Rectangle<float> track(b.getX() + 10.0f, b.getY() + 25.0f, b.getWidth() - 20.0f, 9.5f);
+    g.setColour(juce::Colour(0xff1e3b40));
+    g.fillRoundedRectangle(track, 2.0f);
+
+    const float frac = juce::jlimit(0.0f, 1.0f, grDb_ / 20.0f);
+    const float fillW = track.getWidth() * frac;
+    if (enabled_ && fillW > 1.0f)
     {
-        g.setColour(juce::Colour(0xff18201b));
+        const float fillX = track.getRight() - fillW;
+        g.setColour(Palette::kTeal);
+        g.fillRoundedRectangle(fillX, track.getY(), fillW, track.getHeight(), 2.0f);
+
+        // Crimson leading edge peak marker
+        const float pkFrac = juce::jlimit(0.0f, 1.0f, grPeak_ / 20.0f);
+        const float pkX = std::max(track.getX(), track.getRight() - track.getWidth() * pkFrac - 4.0f);
+        g.setColour(Palette::kCrimsonBright);
+        g.fillRect(pkX, track.getY(), 4.5f, track.getHeight());
     }
-    g.fillRoundedRectangle(face, 2.5f);
 
-    const float cx = face.getCentreX();
-    const float cy = face.getBottom() + face.getHeight() * 0.42f;
-    const float r = face.getHeight() * 1.12f;
-    constexpr float aStart = -0.78f;
-    constexpr float aEnd = 0.78f;
-
-    const auto ink = enabled_ ? juce::Colour(0xff1b251c) : Palette::kPhosphorDim.withAlpha(0.55f);
-    juce::Path arc;
-    arc.addCentredArc(cx, cy, r, r, 0.0f, aStart, aEnd, true);
-    g.setColour(ink);
-    g.strokePath(arc, juce::PathStrokeType(1.3f));
-
-    const float labelsPos[] = { 0.0f, 0.25f, 0.5f, 0.75f, 1.0f };
-    const char* labelsTxt[] = { "0", "4", "8", "12", "20" };
+    // Crisp scale labels: 20   12   8   4   0
+    const float scaleY = track.getBottom() + 6.0f;
     g.setFont(makeRetroFont(7.0f, true));
-    for (int i = 0; i < 5; ++i)
+    struct Mark { float fracFromLeft; const char* txt; bool bright; };
+    const Mark marks[] = {
+        { 0.00f, "20", false }, { 0.25f, "12", false }, { 0.50f, "8", false },
+        { 0.75f, "4", false },  { 1.00f, "0", true }
+    };
+    for (const auto& m : marks)
     {
-        const float a = aStart + labelsPos[i] * (aEnd - aStart);
-        g.drawText(labelsTxt[i], static_cast<int>(cx + std::sin(a) * (r - 11.0f) - 9),
-                   static_cast<int>(cy - std::cos(a) * (r - 11.0f) - 4), 18, 9,
-                   juce::Justification::centred, false);
+        g.setColour(m.bright && enabled_ ? Palette::kTealBright : lblCol);
+        const int mx = static_cast<int>(track.getX() + m.fracFromLeft * track.getWidth());
+        const auto just = (m.fracFromLeft <= 0.01f) ? juce::Justification::centredLeft
+                        : (m.fracFromLeft >= 0.99f) ? juce::Justification::centredRight
+                                                    : juce::Justification::centred;
+        const int rx = (m.fracFromLeft <= 0.01f) ? mx : (m.fracFromLeft >= 0.99f ? mx - 20 : mx - 10);
+        g.drawText(m.txt, rx, static_cast<int>(scaleY), 20, 10, just, false);
     }
-
-    g.setFont(makeRetroFont(9.5f, true));
-    g.drawText("gr db", face.toNearestInt().withTrimmedBottom(6), juce::Justification::centredBottom, false);
-
-    const float pos = grDb_ / 20.0f;
-    const float a = aStart + pos * (aEnd - aStart);
-    g.setColour(enabled_ ? juce::Colour(0xff141915) : Palette::kPhosphorDim);
-    g.drawLine(cx, cy, cx + std::sin(a) * (r + 2.0f), cy - std::cos(a) * (r + 2.0f), 1.5f);
 }
 
 // ============================================================================
-// TapeReelDisplay (Spinning Reels + Magnetic Tape Ribbon + Reactive Head Glow)
+// TapeReelDisplay (MPC60 II Teal-Slate LCD Reels + Ribbon + Crimson Head Glow)
 // ============================================================================
 void TapeReelDisplay::advance(bool running, float speedFactor, float signalLevel, float drive01, bool enabled)
 {
@@ -486,93 +945,67 @@ void TapeReelDisplay::advance(bool running, float speedFactor, float signalLevel
 
 void TapeReelDisplay::drawReel(juce::Graphics& g, float cx, float cy, float radius) const
 {
-    // Wound magnetic oxide tape pack behind metal flange
-    g.setColour(juce::Colour(0xff1c1714));
-    g.fillEllipse(cx - radius * 0.92f, cy - radius * 0.92f, radius * 1.84f, radius * 1.84f);
+    const auto flangeCol = enabled_ ? juce::Colour(0xff183238) : juce::Colour(0xff152428);
+    const auto rimCol = enabled_ ? juce::Colour(0xff53918a) : Palette::kTealDim;
 
-    const auto hiCol = enabled_ ? juce::Colour(0xff9aa59c) : juce::Colour(0xff424944);
-    const auto loCol = enabled_ ? juce::Colour(0xff383f3a) : juce::Colour(0xff1c201d);
-    juce::ColourGradient rim(hiCol, cx - radius * 0.6f, cy - radius * 0.6f,
-                             loCol, cx + radius * 0.6f, cy + radius * 0.6f, true);
-    g.setGradientFill(rim);
+    g.setColour(flangeCol);
     g.fillEllipse(cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
+    g.setColour(rimCol);
+    g.drawEllipse(cx - radius, cy - radius, radius * 2.0f, radius * 2.0f, 1.2f);
 
-    g.setColour(juce::Colour(0xff0f1310));
+    // 3 rotating spokes
+    g.setColour(enabled_ ? Palette::kTealMuted.withAlpha(0.75f) : Palette::kTealDim.withAlpha(0.45f));
     for (int i = 0; i < 3; ++i)
     {
         const float a = angle_ + static_cast<float>(i) * (juce::MathConstants<float>::twoPi / 3.0f);
-        juce::Path slot;
-        slot.addCentredArc(cx, cy, radius * 0.62f, radius * 0.62f, 0.0f, a - 0.55f, a + 0.55f, true);
-        g.strokePath(slot, juce::PathStrokeType(radius * 0.34f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        g.drawLine(cx + std::cos(a) * (radius * 0.34f), cy + std::sin(a) * (radius * 0.34f),
+                   cx + std::cos(a) * (radius * 0.85f), cy + std::sin(a) * (radius * 0.85f), 1.35f);
     }
 
-    g.setColour(juce::Colour(0xff1a1f1c));
-    g.fillEllipse(cx - radius * 0.24f, cy - radius * 0.24f, radius * 0.48f, radius * 0.48f);
-    g.setColour(enabled_ ? Palette::kPhosphor.withAlpha(0.75f) : Palette::kPhosphorDim.withAlpha(0.35f));
-    g.drawEllipse(cx - radius * 0.16f, cy - radius * 0.16f, radius * 0.32f, radius * 0.32f, 1.0f);
+    // Center hub
+    g.setColour(juce::Colour(0xff112428));
+    g.fillEllipse(cx - radius * 0.29f, cy - radius * 0.29f, radius * 0.58f, radius * 0.58f);
+    g.setColour(enabled_ ? Palette::kTeal : Palette::kTealDim);
+    g.drawEllipse(cx - radius * 0.29f, cy - radius * 0.29f, radius * 0.58f, radius * 0.58f, 1.2f);
 }
 
 void TapeReelDisplay::paint(juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    g.setColour(juce::Colour(0xff0c100d));
-    g.fillRoundedRectangle(b, 4.0f);
+    drawLcdWell(g, b, 3.0f, enabled_);
 
+    const float r = std::min(16.5f, b.getHeight() * 0.28f);
+    const float cy = b.getY() + b.getHeight() * 0.45f;
+    const float leftX = b.getX() + b.getWidth() * 0.30f;
+    const float rightX = b.getX() + b.getWidth() * 0.70f;
+    const float rollerY = b.getBottom() - 10.5f;
+    const float shimmer = enabled_ ? (std::sin(flutterPhase_) * headGlow_ * 0.9f) : 0.0f;
+
+    juce::Path ribbon;
+    ribbon.startNewSubPath(leftX - r * 0.8f, cy + r * 0.55f);
+    ribbon.lineTo(b.getX() + b.getWidth() * 0.35f, rollerY);
+    ribbon.lineTo(b.getCentreX(), rollerY - 2.0f + shimmer);
+    ribbon.lineTo(b.getX() + b.getWidth() * 0.65f, rollerY);
+    ribbon.lineTo(rightX + r * 0.8f, cy + r * 0.55f);
+    g.setColour(enabled_ ? juce::Colour(0xff7ad6c6) : Palette::kTealDim);
+    g.strokePath(ribbon, juce::PathStrokeType(1.4f));
+
+    drawReel(g, leftX, cy, r);
+    drawReel(g, rightX, cy, r);
+
+    // Center record/repro head block with crimson active LED
+    const juce::Rectangle<float> headRect(b.getCentreX() - 7.5f, b.getBottom() - 11.5f, 15.0f, 7.0f);
+    g.setColour(juce::Colour(0xff213539));
+    g.fillRoundedRectangle(headRect, 1.5f);
+    if (enabled_)
     {
-        juce::Graphics::ScopedSaveState ss(g);
-        juce::Path clip;
-        clip.addRoundedRectangle(b.reduced(1.0f), 3.5f);
-        g.reduceClipRegion(clip);
-
-        const float r = b.getHeight() * 0.56f;
-        const float cy = b.getY() + b.getHeight() * 0.46f;
-        const float leftX = b.getX() + b.getWidth() * 0.27f;
-        const float rightX = b.getX() + b.getWidth() * 0.73f;
-
-        // Magnetic tape ribbon path running from reels -> bottom rollers -> center head
-        const float rollerY = b.getBottom() - 7.5f;
-        const float rollerLx = b.getX() + 14.0f;
-        const float rollerRx = b.getRight() - 14.0f;
-        const float shimmer = enabled_ ? (std::sin(flutterPhase_) * headGlow_ * 0.9f) : 0.0f;
-
-        juce::Path ribbon;
-        ribbon.startNewSubPath(leftX - r * 0.75f, cy + r * 0.2f);
-        ribbon.lineTo(rollerLx, rollerY);
-        ribbon.lineTo(b.getCentreX(), rollerY - 2.0f + shimmer);
-        ribbon.lineTo(rollerRx, rollerY);
-        ribbon.lineTo(rightX + r * 0.75f, cy + r * 0.2f);
-        g.setColour(juce::Colour(enabled_ ? 0xff4c392d : 0xff27211d));
-        g.strokePath(ribbon, juce::PathStrokeType(1.6f));
-
-        // Draw spinning reels above the ribbon
-        drawReel(g, leftX, cy, r);
-        drawReel(g, rightX, cy, r);
-
-        // Metal tension rollers + center record/repro head block
-        for (float rx : { rollerLx, rollerRx })
-        {
-            g.setColour(juce::Colour(0xff707873));
-            g.fillEllipse(rx - 3.0f, rollerY - 3.0f, 6.0f, 6.0f);
-            g.setColour(juce::Colour(0xff141815));
-            g.fillEllipse(rx - 1.2f, rollerY - 1.2f, 2.4f, 2.4f);
-        }
-
-        const juce::Rectangle<float> headRect(b.getCentreX() - 9.0f, b.getBottom() - 11.0f, 18.0f, 9.0f);
-        g.setColour(juce::Colour(0xff2d3430));
-        g.fillRoundedRectangle(headRect, 2.0f);
-        if (enabled_ && headGlow_ > 0.03f)
-        {
-            g.setColour(Palette::kPhosphor.withAlpha(0.22f + 0.58f * headGlow_));
-            g.fillRect(b.getCentreX() - 4.0f, headRect.getY() + 1.0f, 8.0f, 2.0f);
-        }
+        g.setColour(Palette::kCrimsonBright.withAlpha(0.55f + 0.45f * headGlow_));
+        g.fillRect(b.getCentreX() - 3.5f, headRect.getY() + 2.0f, 7.0f, 2.2f);
     }
-
-    g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
-    g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
 }
 
 // ============================================================================
-// SamplerLcdDisplay (Real Live Post-Sampler Audio Waveform!)
+// SamplerLcdDisplay (Clean MPC60 II Teal-Slate Live Waveform)
 // ============================================================================
 void SamplerLcdDisplay::setState(const juce::String& modelName,
                                  float bits,
@@ -593,19 +1026,17 @@ void SamplerLcdDisplay::setState(const juce::String& modelName,
 void SamplerLcdDisplay::paint(juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    g.setColour(enabled_ ? Palette::kLcdBg : juce::Colour(0xff0e110f));
-    g.fillRoundedRectangle(b, 4.0f);
+    drawLcdWell(g, b, 3.0f, enabled_);
 
-    const auto col = enabled_ ? Palette::kPhosphor : Palette::kPhosphorDim.withAlpha(0.35f);
+    const auto col = enabled_ ? Palette::kTeal : Palette::kTealDim;
     g.setColour(col);
-    g.setFont(makeRetroFont(11.0f, true));
+    g.setFont(makeRetroFont(9.4f, true));
     g.drawText(modelName_.toLowerCase(),
                static_cast<int>(b.getX()) + 7, static_cast<int>(b.getY()) + 3,
-               static_cast<int>(b.getWidth() * 0.55f), 15,
+               static_cast<int>(b.getWidth() * 0.55f), 14,
                juce::Justification::centredLeft, false);
 
-    // Compact live spec badge on top-right: shows authentic 45->33 rpm semitone cue when resampling!
-    g.setColour(col.withAlpha(enabled_ ? 0.82f : 0.30f));
+    g.setColour(enabled_ ? Palette::kAmber : Palette::kTealDim);
     g.setFont(makeRetroFont(7.6f, true));
     const float resSt = -resample_ * 12.0f;
     const juce::String badge = (resample_ > 0.05f)
@@ -616,18 +1047,16 @@ void SamplerLcdDisplay::paint(juce::Graphics& g)
                static_cast<int>(b.getWidth() * 0.5f) - 7, 13,
                juce::Justification::centredRight, false);
 
-    // Subtle center baseline
-    const float wy = b.getY() + 21.0f;
-    const float wh = b.getHeight() - 25.0f;
+    const float wy = b.getY() + 20.0f;
+    const float wh = b.getHeight() - 24.0f;
     const float midY = wy + wh * 0.5f;
-    g.setColour(Palette::kPhosphorDim.withAlpha(enabled_ ? 0.25f : 0.10f));
-    g.drawHorizontalLine(static_cast<int>(midY), b.getX() + 5.0f, b.getRight() - 5.0f);
+    g.setColour(Palette::kLcdGrid);
+    g.drawHorizontalLine(static_cast<int>(midY), b.getX() + 6.0f, b.getRight() - 6.0f);
 
-    // Auto-ranged live oscilloscope trace so even -24 dBFS tracks look alive & crisp
     float maxAbs = 0.0f;
     for (float s : wave_)
         maxAbs = std::max(maxAbs, std::abs(s));
-    const float visualGain = (maxAbs > 0.002f) ? std::clamp(0.75f / std::max(0.14f, maxAbs), 1.0f, 5.5f) : 1.0f;
+    const float visualGain = (maxAbs > 0.002f) ? std::clamp(0.76f / std::max(0.14f, maxAbs), 1.0f, 5.5f) : 1.0f;
 
     juce::Path trace;
     constexpr int numPts = 72;
@@ -643,22 +1072,12 @@ void SamplerLcdDisplay::paint(juce::Graphics& g)
         else trace.lineTo(px, py);
     }
 
-    if (enabled_)
-    {
-        g.setColour(col.withAlpha(0.24f));
-        g.strokePath(trace, juce::PathStrokeType(3.6f));
-    }
-    g.setColour(enabled_ ? Palette::kPhosphorBright : col);
-    g.strokePath(trace, juce::PathStrokeType(1.35f));
-
-    drawCrtScanlines(g, b);
-    drawCrtVignette(g, b, 4.0f);
-    g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
-    g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
+    g.setColour(enabled_ ? Palette::kTeal : Palette::kTealDim);
+    g.strokePath(trace, juce::PathStrokeType(1.5f));
 }
 
 // ============================================================================
-// TubeGlowDisplay (Audio-Reactive Vacuum Tube Filament Breathing!)
+// TubeGlowDisplay (Teal-Slate Tube Envelopes + Crimson/Amber Filaments)
 // ============================================================================
 void TubeGlowDisplay::setState(float drive01, int modelIdx, float signalLevel, bool enabled)
 {
@@ -673,41 +1092,35 @@ void TubeGlowDisplay::setState(float drive01, int modelIdx, float signalLevel, b
 void TubeGlowDisplay::paint(juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    g.setColour(juce::Colour(0xff0b0f0c));
-    g.fillRoundedRectangle(b, 4.0f);
+    drawLcdWell(g, b, 3.0f, enabled_);
 
-    const float intensity = enabled_ ? juce::jlimit(0.25f, 1.0f, 0.28f + 0.44f * drive_ + 0.38f * liveGlow_) : 0.0f;
+    const float intensity = enabled_ ? juce::jlimit(0.32f, 1.0f, 0.38f + 0.38f * drive_ + 0.34f * liveGlow_) : 0.0f;
     for (int i = 0; i < 3; ++i)
     {
         const float cx = b.getX() + b.getWidth() * (0.24f + 0.26f * static_cast<float>(i));
-        const float cy = b.getCentreY() + 2.0f;
-        const float tw = 16.0f;
-        const float th = b.getHeight() - 10.0f;
+        const float cy = b.getCentreY();
+        const float tw = 18.0f;
+        const float th = b.getHeight() - 20.0f;
 
+        g.setColour(juce::Colour(0xff193338));
+        g.fillRoundedRectangle(cx - tw * 0.5f, cy - th * 0.5f, tw, th, tw * 0.5f);
+        g.setColour(enabled_ ? juce::Colour(0xff3f6d72) : Palette::kTealDim);
+        g.drawRoundedRectangle(cx - tw * 0.5f, cy - th * 0.5f, tw, th, tw * 0.5f, 1.1f);
+
+        const auto filCol = (i == 1) ? Palette::kAmber : Palette::kCrimsonBright;
+        const float fh = th * ((i == 1) ? 0.72f : 0.58f);
         if (enabled_)
         {
-            const float haloScale = 1.0f + 0.25f * liveGlow_;
-            juce::ColourGradient halo(Palette::kPhosphor.withAlpha(0.52f * intensity), cx, cy,
-                                      juce::Colours::transparentBlack, cx + tw * 1.4f * haloScale, cy + tw * 1.4f * haloScale, true);
-            g.setGradientFill(halo);
-            g.fillEllipse(cx - tw * 1.5f * haloScale, cy - th * 0.72f, tw * 3.0f * haloScale, th * 1.44f);
+            g.setColour(filCol.withAlpha(0.24f * intensity));
+            g.fillRoundedRectangle(cx - 5.0f, cy - fh * 0.5f - 1.5f, 10.0f, fh + 3.0f, 4.0f);
         }
-
-        g.setColour(juce::Colour(0xff1e2420).withAlpha(0.85f));
-        g.fillRoundedRectangle(cx - tw * 0.5f, cy - th * 0.5f, tw, th, tw * 0.45f);
-        g.setColour(juce::Colour(enabled_ ? 0x55d5f0dc : 0x2068756c));
-        g.drawRoundedRectangle(cx - tw * 0.5f, cy - th * 0.5f, tw, th, tw * 0.45f, 0.8f);
-
-        g.setColour(enabled_ ? Palette::kPhosphorBright.withAlpha(intensity) : juce::Colour(0xff2c332e));
-        g.fillRoundedRectangle(cx - 2.0f, cy - th * 0.28f, 4.0f, th * 0.56f, 2.0f);
+        g.setColour(enabled_ ? filCol.withAlpha(intensity) : juce::Colour(0xff2b3e42));
+        g.fillRoundedRectangle(cx - 3.0f, cy - fh * 0.5f, 6.0f, fh, 3.0f);
     }
-
-    g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
-    g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
 }
 
 // ============================================================================
-// EqCurveDisplay (Interactive Draggable Nodes + Live 24-Band Phosphor Spectrum!)
+// EqCurveDisplay (Interactive Draggable Nodes + Live 24-Band Teal Spectrum)
 // ============================================================================
 void EqCurveDisplay::setState(float lowDb, float midDb, float midHz, float highDb,
                               float hpfHz, float lpfHz, float lpfRes, bool enabled)
@@ -726,7 +1139,6 @@ void EqCurveDisplay::setState(float lowDb, float midDb, float midHz, float highD
 void EqCurveDisplay::updateSpectrum(const std::array<float, 512>& audioSamples, double sampleRate)
 {
     const double sr = std::max(8000.0, sampleRate);
-    // Compute 24 log-spaced Goertzel bins (35 Hz .. 15 kHz) over the latest 256 Hann-windowed samples (UI thread only).
     constexpr int N = 256;
     const int offset = static_cast<int>(audioSamples.size()) - N;
 
@@ -812,19 +1224,18 @@ void EqCurveDisplay::mouseDrag(const juce::MouseEvent& e)
 void EqCurveDisplay::paint(juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    g.setColour(enabled_ ? Palette::kLcdBg : juce::Colour(0xff0e110f));
-    g.fillRoundedRectangle(b, 4.0f);
+    drawLcdWell(g, b, 3.0f, enabled_);
 
-    // Subtle CRT grid
-    g.setColour(Palette::kPhosphorDim.withAlpha(enabled_ ? 0.28f : 0.12f));
-    for (int i = 1; i < 5; ++i)
+    // Clean recessed grid
+    g.setColour(Palette::kLcdGrid.withAlpha(enabled_ ? 0.85f : 0.4f));
+    for (int i = 1; i < 4; ++i)
     {
-        const float gx = b.getX() + b.getWidth() * (static_cast<float>(i) / 5.0f);
-        g.drawVerticalLine(static_cast<int>(gx), b.getY() + 2.0f, b.getBottom() - 2.0f);
+        const float gx = b.getX() + b.getWidth() * (static_cast<float>(i) / 4.0f);
+        g.drawVerticalLine(static_cast<int>(gx), b.getY() + 3.0f, b.getBottom() - 3.0f);
     }
-    g.drawHorizontalLine(static_cast<int>(b.getCentreY()), b.getX() + 3.0f, b.getRight() - 3.0f);
+    g.drawHorizontalLine(static_cast<int>(b.getCentreY()), b.getX() + 4.0f, b.getRight() - 4.0f);
 
-    // Live 24-band dusty phosphor spectrum analyzer softly glowing behind the EQ curve!
+    // Live 24-band aqua-mint spectrum
     {
         const float sx0 = b.getX() + 5.0f;
         const float sw = b.getWidth() - 10.0f;
@@ -843,10 +1254,8 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         specFill.lineTo(sx0 + sw, bottomY);
         specFill.closeSubPath();
 
-        g.setColour(Palette::kPhosphor.withAlpha(enabled_ ? 0.17f : 0.08f));
+        g.setColour(Palette::kTeal.withAlpha(enabled_ ? 0.16f : 0.06f));
         g.fillPath(specFill);
-        g.setColour(Palette::kPhosphor.withAlpha(enabled_ ? 0.34f : 0.14f));
-        g.strokePath(specFill, juce::PathStrokeType(0.9f));
     }
 
     juce::Path curve;
@@ -877,31 +1286,22 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         else curve.lineTo(x, y);
     }
 
-    const auto col = enabled_ ? Palette::kPhosphor : Palette::kPhosphorDim.withAlpha(0.35f);
-    if (enabled_)
-    {
-        g.setColour(col.withAlpha(0.24f));
-        g.strokePath(curve, juce::PathStrokeType(4.2f));
-    }
-    g.setColour(col);
-    g.strokePath(curve, juce::PathStrokeType(1.6f));
+    g.setColour(enabled_ ? Palette::kTeal : Palette::kTealDim);
+    g.strokePath(curve, juce::PathStrokeType(1.65f));
 
     for (int i = 0; i < 3; ++i)
     {
         const auto p = getNodePos(i);
-        const float nr = (activeNode_ == i) ? 4.8f : 3.4f;
-        g.setColour(enabled_ ? Palette::kPhosphorBright : Palette::kPhosphorDim.withAlpha(0.4f));
+        const float nr = (activeNode_ == i) ? 4.4f : 3.2f;
+        const auto nodeCol = !enabled_ ? Palette::kTealDim
+                           : (i == 1 ? Palette::kCrimsonBright : Palette::kTealBright);
+        g.setColour(nodeCol);
         g.fillEllipse(p.x - nr, p.y - nr, nr * 2.0f, nr * 2.0f);
     }
-
-    drawCrtScanlines(g, b);
-    drawCrtVignette(g, b, 4.0f);
-    g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
-    g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
 }
 
 // ============================================================================
-// MovementWaveDisplay (Modulation Trace + Vinyl/Dust Micro-Sparkles!)
+// MovementWaveDisplay (Clean Teal-Slate Oscilloscope + Dust Sparkle Glints)
 // ============================================================================
 void MovementWaveDisplay::advance(float wow, float flutter, float drift, float width, float dustSparkle, bool enabled)
 {
@@ -923,55 +1323,40 @@ void MovementWaveDisplay::advance(float wow, float flutter, float drift, float w
 void MovementWaveDisplay::paint(juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat();
-    g.setColour(enabled_ ? Palette::kLcdBg : juce::Colour(0xff0e110f));
-    g.fillRoundedRectangle(b, 4.0f);
+    drawLcdWell(g, b, 3.0f, enabled_);
 
-    g.setColour(Palette::kPhosphorDim.withAlpha(enabled_ ? 0.25f : 0.12f));
-    g.drawHorizontalLine(static_cast<int>(b.getCentreY()), b.getX() + 3.0f, b.getRight() - 3.0f);
-    g.drawVerticalLine(static_cast<int>(b.getCentreX()), b.getY() + 3.0f, b.getBottom() - 3.0f);
+    g.setColour(Palette::kLcdGrid);
+    g.drawHorizontalLine(static_cast<int>(b.getCentreY()), b.getX() + 5.0f, b.getRight() - 5.0f);
 
     juce::Path wave;
     constexpr int pts = 48;
-    const float amp = enabled_ ? (0.14f + (wow_ * 0.36f + flutter_ * 0.25f + drift_ * 0.20f) * 0.78f) : 0.06f;
+    const float amp = enabled_ ? (0.14f + (wow_ * 0.36f + flutter_ * 0.25f + drift_ * 0.20f) * 0.78f) : 0.08f;
     for (int i = 0; i < pts; ++i)
     {
         const float t = static_cast<float>(i) / static_cast<float>(pts - 1);
         const float w = std::sin(t * 14.0f + phase_ * 0.45f) * (0.55f + wow_ * 0.5f)
                       + std::sin(t * 32.0f + phase_ * 1.4f) * flutter_ * 0.55f;
-        const float x = b.getX() + 5.0f + t * (b.getWidth() - 10.0f);
+        const float x = b.getX() + 6.0f + t * (b.getWidth() - 12.0f);
         const float y = b.getCentreY() - w * amp * (b.getHeight() * 0.38f);
         if (i == 0) wave.startNewSubPath(x, y);
         else wave.lineTo(x, y);
     }
 
-    const auto col = enabled_ ? Palette::kPhosphor : Palette::kPhosphorDim.withAlpha(0.35f);
-    if (enabled_)
-    {
-        g.setColour(col.withAlpha(0.24f));
-        g.strokePath(wave, juce::PathStrokeType(4.0f));
-    }
-    g.setColour(col);
-    g.strokePath(wave, juce::PathStrokeType(1.6f));
+    g.setColour(enabled_ ? Palette::kTeal : juce::Colour(0xff4d7e7a));
+    g.strokePath(wave, juce::PathStrokeType(1.45f));
 
-    // Tasteful dust / vinyl crackle micro-glints when pops fire
     if (enabled_ && sparkle_ > 0.08f)
     {
         const float sx = b.getX() + 10.0f + std::fmod(phase_ * 37.3f, b.getWidth() - 20.0f);
         const float sy = b.getY() + 10.0f + std::fmod(phase_ * 19.7f, b.getHeight() - 20.0f);
-        const float sr = 1.6f + 2.2f * sparkle_;
-        g.setColour(Palette::kPhosphorBright.withAlpha(juce::jlimit(0.0f, 0.9f, sparkle_)));
+        const float sr = 1.6f + 2.0f * sparkle_;
+        g.setColour(Palette::kAmber.withAlpha(juce::jlimit(0.0f, 0.9f, sparkle_)));
         g.fillEllipse(sx - sr * 0.5f, sy - sr * 0.5f, sr, sr);
-        g.drawLine(sx - sr * 1.4f, sy, sx + sr * 1.4f, sy, 0.7f);
     }
-
-    drawCrtScanlines(g, b);
-    drawCrtVignette(g, b, 4.0f);
-    g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
-    g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
 }
 
 // ============================================================================
-// PitchTunerDisplay (Live CRT Key Detector + Auto-Tune Cents Needle)
+// PitchTunerDisplay (Clean MPC60 II Teal-Slate Key & Pitch Readout)
 // ============================================================================
 void PitchTunerDisplay::setState(bool enabled,
                                  int modeIdx,
@@ -1000,32 +1385,30 @@ void PitchTunerDisplay::setState(bool enabled,
 void PitchTunerDisplay::paint(juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat().reduced(0.5f);
-    g.setColour(enabled_ ? Palette::kLcdBg : juce::Colour(0xff0e110f));
-    g.fillRoundedRectangle(b, 3.5f);
+    drawLcdWell(g, b, 3.0f, enabled_);
 
     static constexpr const char* kKeys[12] = { "c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b" };
     auto formatMidi = [](int midi) -> juce::String {
-        if (midi < 12 || midi > 108)
-            return "--";
+        if (midi < 12 || midi > 108) return "--";
         const int pc = ((midi % 12) + 12) % 12;
         const int oct = (midi / 12) - 1;
         return juce::String(kKeys[pc]) + juce::String(oct);
     };
 
-    const auto col = enabled_ ? Palette::kPhosphorBright : Palette::kPhosphorDim.withAlpha(0.45f);
-    const auto dimCol = enabled_ ? Palette::kIvoryMuted : Palette::kIvoryDim.withAlpha(0.45f);
-    const int x = static_cast<int>(b.getX()) + 7;
-    const int w = static_cast<int>(b.getWidth()) - 14;
-    const int y0 = static_cast<int>(b.getY()) + 3;
+    const auto mainCol = enabled_ ? Palette::kTeal : Palette::kTealDim;
+    const auto hiCol = enabled_ ? Palette::kTealBright : Palette::kTealDim;
+    const auto subCol = enabled_ ? Palette::kTealMuted : Palette::kTealDim.withAlpha(0.75f);
 
-    g.setFont(makeRetroFont(8.4f, true));
+    const int x = static_cast<int>(b.getX()) + 8;
+    const int w = static_cast<int>(b.getWidth()) - 16;
+    const int y0 = static_cast<int>(b.getY()) + 5;
 
-    // Top line: Live key estimate on left, mode/pitch summary on right
+    g.setFont(makeRetroFont(8.6f, true));
     juce::String keyTxt = "est: --";
     if (enabled_ && detectedKey_ >= 0 && detectedKey_ < 12)
         keyTxt = "est: " + juce::String(kKeys[detectedKey_]) + (detectedMinor_ ? " min" : " maj");
 
-    g.setColour(col);
+    g.setColour(mainCol);
     g.drawText(keyTxt, x, y0, w / 2 + 8, 13, juce::Justification::centredLeft, false);
 
     if (modeIdx_ == 2)
@@ -1033,15 +1416,14 @@ void PitchTunerDisplay::paint(juce::Graphics& g)
         const juce::String snapTxt = (enabled_ && tuneInMidi_ >= 0)
             ? (formatMidi(tuneInMidi_) + " -> " + formatMidi(tuneOutMidi_))
             : "snap: --";
-        g.setColour(enabled_ && tuneInMidi_ >= 0 ? Palette::kPhosphor : dimCol);
+        g.setColour(enabled_ && tuneInMidi_ >= 0 ? hiCol : subCol);
         g.drawText(snapTxt, x + w / 2 - 4, y0, w / 2 + 4, 13, juce::Justification::centredRight, false);
 
-        // Bottom horizontal phosphor tuning needle (-50c .. 0 .. +50c)
         const float meterY = b.getBottom() - 9.0f;
         const float meterX0 = b.getX() + 10.0f;
         const float meterX1 = b.getRight() - 10.0f;
         const float midX = 0.5f * (meterX0 + meterX1);
-        g.setColour(Palette::kPhosphorDim.withAlpha(enabled_ ? 0.55f : 0.2f));
+        g.setColour(Palette::kLcdGrid);
         g.drawHorizontalLine(static_cast<int>(meterY), meterX0, meterX1);
         g.drawVerticalLine(static_cast<int>(midX), meterY - 4.0f, meterY + 4.0f);
 
@@ -1050,7 +1432,7 @@ void PitchTunerDisplay::paint(juce::Graphics& g)
             const float normErr = juce::jlimit(-1.0f, 1.0f, tuneCentsErr_ / 50.0f);
             const float nx = midX + normErr * (0.5f * (meterX1 - meterX0));
             const bool locked = std::abs(tuneCentsErr_) < 8.0f;
-            g.setColour(locked ? Palette::kPhosphorBright : Palette::kLedAmber);
+            g.setColour(locked ? Palette::kTeal : Palette::kAmber);
             g.fillEllipse(nx - 3.0f, meterY - 3.0f, 6.0f, 6.0f);
         }
     }
@@ -1058,22 +1440,18 @@ void PitchTunerDisplay::paint(juce::Graphics& g)
     {
         const int st = static_cast<int>(std::lround(semi_));
         const int ct = static_cast<int>(std::lround(cents_));
-        const juce::String shiftTxt = (st > 0 ? "+" : "") + juce::String(st) + "st "
+        const juce::String shiftTxt = (st >= 0 ? "+" : "") + juce::String(st) + "st "
                                     + (ct >= 0 ? "+" : "") + juce::String(ct) + "c";
-        g.setColour(dimCol);
+        g.setColour(hiCol);
         g.drawText(shiftTxt, x + w / 2 - 8, y0, w / 2 + 8, 13, juce::Justification::centredRight, false);
 
-        const juce::String fmtTxt = "formant " + juce::String(formant_ > 0.05f ? "+" : "") + juce::String(formant_, 1) + " st";
+        const juce::String fmtTxt = "fmt " + juce::String(formant_ > 0.05f ? "+" : "") + juce::String(formant_, 1) + " st";
         const juce::String modeTxt = (modeIdx_ == 0) ? "vintage grain" : "spectral clean";
-        g.setFont(makeRetroFont(7.8f, true));
-        g.setColour(dimCol);
-        g.drawText(modeTxt, x, y0 + 16, w / 2 + 8, 12, juce::Justification::centredLeft, false);
-        g.drawText(fmtTxt, x + w / 2 - 4, y0 + 16, w / 2 + 4, 12, juce::Justification::centredRight, false);
+        g.setFont(makeRetroFont(7.6f, true));
+        g.setColour(subCol);
+        g.drawText(modeTxt, x, y0 + 17, w / 2 + 8, 12, juce::Justification::centredLeft, false);
+        g.setColour(enabled_ ? Palette::kAmber : Palette::kTealDim);
+        g.drawText(fmtTxt, x + w / 2 - 4, y0 + 17, w / 2 + 4, 12, juce::Justification::centredRight, false);
     }
-
-    drawCrtScanlines(g, b);
-    drawCrtVignette(g, b, 3.5f);
-    g.setColour(enabled_ ? Palette::kPhosphorDim.withAlpha(0.85f) : juce::Colour(0xff262c28));
-    g.drawRoundedRectangle(b, 3.5f, 0.9f);
 }
 } // namespace cratewarmer::ui

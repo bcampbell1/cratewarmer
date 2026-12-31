@@ -37,12 +37,13 @@ Runs after the 6 modules even when every module is turned `OFF`:
   - **SUB** — Continuous `-1` octave dark vinyl sub-ghost
 
 ### Workflow & Interface
-- Dusty phosphor green matte gunmetal hardware UI with cached chassis rendering, all-lowercase Menlo monospace typography (`CRATEWARMER` brand mark uppercase), and 3D milk crate icon
-- **Top-to-bottom drag-to-reorder layout** — Pre-chain **pitch / tune** 1U CRT rack -> 6 draggable module bays -> always-active **master / post-chain** & metering deck
-- **Undo / Redo** history (`Cmd+Z` / `Cmd+Shift+Z`), **`hq 1x / 2x / 4x`** oversampling toggle, **`reset`** to `init - clean`, and **A / B** comparison slots
-- Full CRT **Preset Browser** overlay (36 built-in presets across 9 categories + live search), custom CRT **Save Preset** dialog, and hardware CRT **About** window
+- **Tactile Minimalist Akai MPC60 II** hardware UI — warm matte stone-grey chassis, dark charcoal top bar with 2 px Akai crimson stripe and pure uppercase **`CRATEWARMER`** wordmark, backlit teal-slate LCDs, vintage cream analog VU meters, and all-lowercase Menlo monospace control typography
+- **Ergonomic Control Grammar** — 2-tier machined knobs (charcoal primary / pad-grey secondary / single crimson `texture` hero dial), bipolar center-origin tick arcs, segmented radio switches (`grain | clean | tune`, `7.5 | 15 ips | 30`, `sp12 | mpc60 | s950`, `pre | split | post`, `1x | 2x | 4x`, `a | b`), semitone stepper (`- +0 st +`), horizontal parallel mix micro-faders (`tape mix`, `sat mix`, `dyn mix`), vertical `in`/`out` console faders, deterministic `seed` re-roll button, context-aware sampler spec badge, and 3-way icon stereo switch (`st | sub | m`)
+- **Top-to-bottom drag-to-reorder layout** — Pre-chain **pitch / tune** 1U strip -> 6 draggable module bays -> always-active **master / post-chain** & metering deck
+- **Undo / Redo** history (`Cmd+Z` / `Cmd+Shift+Z`), **`hq 1x | 2x | 4x`** oversampling switch, **`reset`** to `init - clean`, and **A / B** comparison slots
+- Matching MPC60 II **Preset Browser** overlay (**38 gain-staged factory presets** across 10 studio-role categories + live search), custom **Save Preset** dialog, and **About** window
 - Hover **helper tooltips** on every control; drag for live numeric value popups; double-click to reset; Shift-drag for fine control
-- Studio-calibrated dual analog VU meters (`0 vu = -18 dbfs`, click to cycle `-18 / -14 / -12 db`), **RMS + Peak + Peak-Hold** stereo LED meter with `clip` latch, live CRT output telemetry (`pk`, `rms`, `crest`, `auto`), **`auto gain`**, **`soft clip`**, **`stereo / bass mono / mono`** master mode, Input/Output trim, and UI scale toggle (`85%` / `100%` / `115%`)
+- Studio-calibrated dual analog VU meters (`0 vu = -18 dbfs`, clickable `-18v` badge cycles `-18 / -14 / -12 db`), **RMS + Peak + Peak-Hold** stereo LED meter, live teal-slate output telemetry (`pk`, `rms`, `crest`, `auto`), **`auto`**, **`clip`**, 3-way icon **`st | sub | m`** stereo mode, vertical `in`/`out` faders, and UI scale dropdown (`85%` / `100%` / `115%`)
 
 ## Installing Pre-Built Plugins
 

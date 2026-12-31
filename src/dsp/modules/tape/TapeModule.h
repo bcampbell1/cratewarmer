@@ -81,6 +81,7 @@ private:
     TapeParams params_{};
 
     std::array<Oversampler2x, kMaxChannels> oversamplers_{};
+    std::array<Oversampler2x, kMaxChannels> dryOversamplers_{};
     std::array<HysteresisState, kMaxChannels> hyst_{};
     std::array<BiquadFilter, kMaxChannels> headBump_{};
     std::array<BiquadFilter, kMaxChannels> preEmph_{};

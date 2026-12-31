@@ -1,23 +1,10 @@
 #include "ui/CratewarmerLookAndFeel.h"
 
+#include <algorithm>
 #include <cmath>
-#include <cstdint>
 
 namespace cratewarmer::ui
 {
-namespace
-{
-uint32_t fastHash(uint32_t x) noexcept
-{
-    x ^= x >> 16;
-    x *= 0x7feb352dU;
-    x ^= x >> 15;
-    x *= 0x846ca68bU;
-    x ^= x >> 16;
-    return x;
-}
-} // namespace
-
 juce::Font makeRetroFont(float height, bool bold)
 {
 #if JUCE_MAC
@@ -30,225 +17,137 @@ juce::Font makeRetroFont(float height, bool bold)
     return juce::Font(juce::FontOptions(kMonoName, height, bold ? juce::Font::bold : juce::Font::plain));
 }
 
-void drawHardwareScrew(juce::Graphics& g, float cx, float cy, float radius)
+juce::Font makeWordmarkFont(float height)
 {
-    g.setColour(juce::Colour(0xaa070808));
-    g.fillEllipse(cx - radius - 0.6f, cy - radius - 0.4f, (radius + 0.6f) * 2.0f, (radius + 0.6f) * 2.0f);
-
-    juce::ColourGradient grad(juce::Colour(0xff4f5651), cx - radius * 0.55f, cy - radius * 0.55f,
-                              juce::Colour(0xff191c1a), cx + radius * 0.55f, cy + radius * 0.55f, true);
-    g.setGradientFill(grad);
-    g.fillEllipse(cx - radius, cy - radius, radius * 2.0f, radius * 2.0f);
-
-    // Subtle hex socket / slot
-    g.setColour(juce::Colour(0xb0080a09));
-    g.drawLine(cx - radius * 0.55f, cy - radius * 0.25f, cx + radius * 0.55f, cy + radius * 0.25f, 1.0f);
+#if JUCE_MAC
+    static const juce::String kSansName("Helvetica Neue");
+#elif JUCE_WINDOWS
+    static const juce::String kSansName("Arial");
+#else
+    static const juce::String kSansName = juce::Font::getDefaultSansSerifFontName();
+#endif
+    return juce::Font(juce::FontOptions(kSansName, height, juce::Font::bold)).withExtraKerningFactor(0.11f);
 }
 
-void drawMilkCrateLogo(juce::Graphics& g, juce::Rectangle<float> bounds)
+void drawMpcPanel(juce::Graphics& g,
+                  juce::Rectangle<float> bounds,
+                  float cornerRadius,
+                  bool dimmed)
 {
-    const float cx = bounds.getCentreX();
-    const float cy = bounds.getCentreY() + 1.0f;
-    const float sx = bounds.getWidth() * 0.42f;
-    const float sy = bounds.getHeight() * 0.21f;
-    const float h = bounds.getHeight() * 0.42f;
-
-    // Ground contact shadow
-    g.setColour(juce::Colour(0x70000000));
-    g.fillEllipse(cx - sx * 0.95f, cy + h * 0.68f, sx * 1.9f, sy * 0.85f);
-
-    // Key isometric 3D vertices
-    const juce::Point<float> topN{ cx, cy - sy - h * 0.45f };
-    const juce::Point<float> topE{ cx + sx, cy - h * 0.45f };
-    const juce::Point<float> topS{ cx, cy + sy - h * 0.45f };
-    const juce::Point<float> topW{ cx - sx, cy - h * 0.45f };
-
-    const juce::Point<float> botE{ cx + sx, cy + h * 0.55f };
-    const juce::Point<float> botS{ cx, cy + sy + h * 0.55f };
-    const juce::Point<float> botW{ cx - sx, cy + h * 0.55f };
-
-    // Dark recessed interior cavity
-    juce::Path cavity;
-    cavity.startNewSubPath(topN);
-    cavity.lineTo(topE);
-    cavity.lineTo(topS);
-    cavity.lineTo(topW);
-    cavity.closeSubPath();
-    g.setColour(juce::Colour(0xff0b0f0c));
-    g.fillPath(cavity);
-
-    // Left front face (medium gunmetal)
-    juce::Path leftFace;
-    leftFace.startNewSubPath(topW);
-    leftFace.lineTo(topS);
-    leftFace.lineTo(botS);
-    leftFace.lineTo(botW);
-    leftFace.closeSubPath();
-    g.setColour(juce::Colour(0xff2a322e));
-    g.fillPath(leftFace);
-
-    // Right front face (darker shaded side)
-    juce::Path rightFace;
-    rightFace.startNewSubPath(topS);
-    rightFace.lineTo(topE);
-    rightFace.lineTo(botE);
-    rightFace.lineTo(botS);
-    rightFace.closeSubPath();
-    g.setColour(juce::Colour(0xff1c221f));
-    g.fillPath(rightFace);
-
-    // Cutout slats on left face (3 vertical bars + 1 horizontal cross)
-    g.setColour(juce::Colour(0xff0f1411));
-    for (int r = 0; r < 2; ++r)
+    if (!dimmed)
     {
-        for (int c = 0; c < 3; ++c)
-        {
-            const float u0 = 0.14f + static_cast<float>(c) * 0.27f;
-            const float u1 = u0 + 0.17f;
-            const float v0 = (r == 0) ? 0.30f : 0.62f;
-            const float v1 = v0 + 0.22f;
-            auto pt = [&](float u, float v) {
-                const auto t = topW + (topS - topW) * u;
-                const auto bt = botW + (botS - botW) * u;
-                return t + (bt - t) * v;
-            };
-            juce::Path hole;
-            hole.startNewSubPath(pt(u0, v0));
-            hole.lineTo(pt(u1, v0));
-            hole.lineTo(pt(u1, v1));
-            hole.lineTo(pt(u0, v1));
-            hole.closeSubPath();
-            g.fillPath(hole);
-        }
+        g.setColour(juce::Colour(0x14141618));
+        g.fillRoundedRectangle(bounds.translated(0.0f, 1.2f), cornerRadius);
     }
 
-    // Cutout slats on right face
-    for (int r = 0; r < 2; ++r)
+    if (dimmed)
     {
-        for (int c = 0; c < 3; ++c)
-        {
-            const float u0 = 0.14f + static_cast<float>(c) * 0.27f;
-            const float u1 = u0 + 0.17f;
-            const float v0 = (r == 0) ? 0.30f : 0.62f;
-            const float v1 = v0 + 0.22f;
-            auto pt = [&](float u, float v) {
-                const auto t = topS + (topE - topS) * u;
-                const auto bt = botS + (botE - botS) * u;
-                return t + (bt - t) * v;
-            };
-            juce::Path hole;
-            hole.startNewSubPath(pt(u0, v0));
-            hole.lineTo(pt(u1, v0));
-            hole.lineTo(pt(u1, v1));
-            hole.lineTo(pt(u0, v1));
-            hole.closeSubPath();
-            g.fillPath(hole);
-        }
+        g.setColour(Palette::kPanelDimmed);
+        g.fillRoundedRectangle(bounds, cornerRadius);
+    }
+    else
+    {
+        juce::ColourGradient fill(Palette::kPanelTop, bounds.getX(), bounds.getY(),
+                                  Palette::kPanelBot, bounds.getX(), bounds.getBottom(), false);
+        g.setGradientFill(fill);
+        g.fillRoundedRectangle(bounds, cornerRadius);
     }
 
-    // Subtle top molded rim & dusty phosphor green edge highlight
-    g.setColour(Palette::kPhosphor.withAlpha(0.75f));
-    g.strokePath(cavity, juce::PathStrokeType(1.3f, juce::PathStrokeType::mitered, juce::PathStrokeType::rounded));
-    g.setColour(Palette::kPhosphorDim.withAlpha(0.85f));
-    g.drawLine(topW.x, topW.y, botW.x, botW.y, 1.0f);
-    g.drawLine(topS.x, topS.y, botS.x, botS.y, 1.1f);
-    g.drawLine(topE.x, topE.y, botE.x, botE.y, 1.0f);
-    g.drawLine(botW.x, botW.y, botS.x, botS.y, 1.0f);
-    g.drawLine(botS.x, botS.y, botE.x, botE.y, 1.0f);
+    // Crisp subtle top inset highlight
+    g.setColour(dimmed ? juce::Colour(0x47fffffc) : Palette::kPanelHighlight);
+    g.drawHorizontalLine(static_cast<int>(bounds.getY() + 1.0f),
+                         bounds.getX() + cornerRadius,
+                         bounds.getRight() - cornerRadius);
+
+    g.setColour(dimmed ? Palette::kPanelBorderDim : Palette::kPanelBorder);
+    g.drawRoundedRectangle(bounds.reduced(0.5f), cornerRadius, 1.0f);
 }
 
-juce::Image makeGrittySteelTexture(int width, int height)
+void drawDarkBand(juce::Graphics& g,
+                  juce::Rectangle<float> bounds,
+                  float cornerRadius,
+                  bool withBottomCrimsonStripe)
 {
-    juce::Image img(juce::Image::ARGB, width, height, true);
-    juce::Image::BitmapData data(img, juce::Image::BitmapData::writeOnly);
-
-    for (int y = 0; y < height; ++y)
-    {
-        const uint32_t rowSeed = fastHash(static_cast<uint32_t>(y) * 9187U + 19U);
-        const int rowBias = static_cast<int>(rowSeed % 5) - 2;
-        for (int x = 0; x < width; ++x)
-        {
-            const uint32_t h = fastHash(static_cast<uint32_t>(x) * 374761393U + rowSeed * 668265263U);
-            // Fine powder-coat speckle + occasional tiny brushed micro-scratch
-            const int speckle = static_cast<int>(h % 13) - 6;
-            const int scratch = ((h & 0x3ffU) == 0U) ? 8 : 0;
-            const int base = 29 + rowBias + speckle + scratch;
-            const auto r = static_cast<juce::uint8>(juce::jlimit(0, 255, base));
-            const auto gr = static_cast<juce::uint8>(juce::jlimit(0, 255, base + 3));
-            const auto b = static_cast<juce::uint8>(juce::jlimit(0, 255, base + 1));
-            data.setPixelColour(x, y, juce::Colour(r, gr, b));
-        }
-    }
-    return img;
-}
-
-void drawHardwarePanel(juce::Graphics& g,
-                       juce::Rectangle<float> bounds,
-                       float cornerRadius,
-                       bool withScrews,
-                       const juce::Image* steelTexture,
-                       bool dimmed,
-                       bool slightlyLighter)
-{
-    g.setColour(juce::Colour(0xaa000000));
+    g.setColour(juce::Colour(0x28000000));
     g.fillRoundedRectangle(bounds.translated(0.0f, 1.5f), cornerRadius);
 
+    juce::ColourGradient fill(Palette::kDarkBandTop, bounds.getX(), bounds.getY(),
+                              Palette::kDarkBandBot, bounds.getX(), bounds.getBottom(), false);
+    g.setGradientFill(fill);
+    g.fillRoundedRectangle(bounds, cornerRadius);
+
+    g.setColour(juce::Colour(0x14ffffff));
+    g.drawHorizontalLine(static_cast<int>(bounds.getY() + 1.0f),
+                         bounds.getX() + cornerRadius,
+                         bounds.getRight() - cornerRadius);
+
+    if (withBottomCrimsonStripe)
     {
         juce::Graphics::ScopedSaveState ss(g);
         juce::Path clip;
         clip.addRoundedRectangle(bounds, cornerRadius);
         g.reduceClipRegion(clip);
-
-        if (steelTexture != nullptr && steelTexture->isValid())
-            g.drawImage(*steelTexture, bounds, juce::RectanglePlacement::fillDestination);
-        else
-            g.fillAll(Palette::kPanelBase);
-
-        if (slightlyLighter)
-            g.fillAll(juce::Colour(0x14d4e0d8));
-        if (dimmed)
-            g.fillAll(juce::Colour(0x520a0d0b));
-
-        juce::ColourGradient sheen(juce::Colour(0x16ffffff), bounds.getX(), bounds.getY(),
-                                   juce::Colour(0x3a000000), bounds.getX(), bounds.getBottom(), false);
-        g.setGradientFill(sheen);
-        g.fillRect(bounds);
+        g.setColour(Palette::kCrimson);
+        g.fillRect(bounds.getX(), bounds.getBottom() - 2.2f, bounds.getWidth(), 2.2f);
     }
 
-    g.setColour(Palette::kPanelBevelDark);
-    g.drawRoundedRectangle(bounds.expanded(0.4f), cornerRadius, 1.2f);
-    g.setColour(dimmed ? Palette::kPanelBevelLight.withAlpha(0.32f)
-                       : Palette::kPanelBevelLight.withAlpha(0.75f));
-    g.drawRoundedRectangle(bounds.reduced(0.6f), cornerRadius, 0.9f);
+    g.setColour(Palette::kDarkBandBorder);
+    g.drawRoundedRectangle(bounds.reduced(0.5f), cornerRadius, 1.0f);
+}
 
-    if (withScrews)
+void drawLcdWell(juce::Graphics& g,
+                 juce::Rectangle<float> bounds,
+                 float cornerRadius,
+                 bool active)
+{
+    // Subtle lower edge reflection on stone chassis
+    g.setColour(juce::Colour(0x60ffffff));
+    g.drawHorizontalLine(static_cast<int>(bounds.getBottom() + 0.5f),
+                         bounds.getX() + cornerRadius,
+                         bounds.getRight() - cornerRadius);
+
+    if (active)
     {
-        const float inset = 7.5f;
-        const float sr = 2.6f;
-        drawHardwareScrew(g, bounds.getX() + inset, bounds.getY() + inset, sr);
-        drawHardwareScrew(g, bounds.getRight() - inset, bounds.getY() + inset, sr);
-        drawHardwareScrew(g, bounds.getX() + inset, bounds.getBottom() - inset, sr);
-        drawHardwareScrew(g, bounds.getRight() - inset, bounds.getBottom() - inset, sr);
+        juce::ColourGradient bg(Palette::kLcdCenter, bounds.getCentreX(), bounds.getY() + bounds.getHeight() * 0.42f,
+                                Palette::kLcdEdge, bounds.getX(), bounds.getY(), true);
+        g.setGradientFill(bg);
     }
+    else
+    {
+        g.setColour(juce::Colour(0xff142529));
+    }
+    g.fillRoundedRectangle(bounds, cornerRadius);
+
+    // Subtle inset shadow along top
+    juce::ColourGradient inset(juce::Colour(0x58000000), bounds.getX(), bounds.getY(),
+                               juce::Colours::transparentBlack, bounds.getX(), bounds.getY() + 5.0f, false);
+    g.setGradientFill(inset);
+    g.fillRoundedRectangle(bounds, cornerRadius);
+
+    g.setColour(active ? Palette::kLcdBorder : juce::Colour(0xff2a383c));
+    g.drawRoundedRectangle(bounds.reduced(0.5f), cornerRadius, 1.0f);
 }
 
 CratewarmerLookAndFeel::CratewarmerLookAndFeel()
 {
-    setColour(juce::PopupMenu::backgroundColourId, juce::Colour(0xff111714));
-    setColour(juce::PopupMenu::highlightedBackgroundColourId, Palette::kPhosphorDim);
-    setColour(juce::PopupMenu::textColourId, Palette::kIvory);
-    setColour(juce::PopupMenu::highlightedTextColourId, Palette::kPhosphorBright);
-    setColour(juce::ComboBox::backgroundColourId, Palette::kLcdBg);
-    setColour(juce::ComboBox::textColourId, Palette::kPhosphorBright);
-    setColour(juce::ComboBox::outlineColourId, Palette::kPanelBevelLight);
-    setColour(juce::ComboBox::arrowColourId, Palette::kPhosphor);
-    setColour(juce::Slider::textBoxTextColourId, Palette::kPhosphor);
-    setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
-    setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
-    setColour(juce::TextEditor::backgroundColourId, Palette::kLcdBg);
-    setColour(juce::TextEditor::textColourId, Palette::kPhosphorBright);
-    setColour(juce::TextEditor::outlineColourId, Palette::kPhosphorDim);
-    setColour(juce::TextEditor::focusedOutlineColourId, Palette::kPhosphor);
+    setColour(juce::PopupMenu::backgroundColourId, Palette::kLcdBoxBg);
+    setColour(juce::PopupMenu::highlightedBackgroundColourId, Palette::kTealDim);
+    setColour(juce::PopupMenu::textColourId, Palette::kDarkKeyText);
+    setColour(juce::PopupMenu::highlightedTextColourId, Palette::kTealBright);
+
+    setColour(juce::ComboBox::backgroundColourId, Palette::kComboTop);
+    setColour(juce::ComboBox::textColourId, Palette::kDarkKeyText);
+    setColour(juce::ComboBox::outlineColourId, Palette::kComboBorder);
+    setColour(juce::ComboBox::arrowColourId, Palette::kTeal);
+
+    setColour(juce::Slider::textBoxTextColourId, Palette::kTeal);
+    setColour(juce::Slider::textBoxOutlineColourId, juce::Colour(0xff2a3d42));
+    setColour(juce::Slider::textBoxBackgroundColourId, Palette::kLcdBoxBg);
+
+    setColour(juce::TextEditor::backgroundColourId, Palette::kLcdBoxBg);
+    setColour(juce::TextEditor::textColourId, Palette::kTeal);
+    setColour(juce::TextEditor::outlineColourId, Palette::kLcdBorder);
+    setColour(juce::TextEditor::focusedOutlineColourId, Palette::kTeal);
 }
 
 void CratewarmerLookAndFeel::drawRotarySlider(juce::Graphics& g,
@@ -259,82 +158,239 @@ void CratewarmerLookAndFeel::drawRotarySlider(juce::Graphics& g,
                                               juce::Slider& slider)
 {
     const auto bounds = juce::Rectangle<float>(static_cast<float>(x), static_cast<float>(y),
-                                               static_cast<float>(width), static_cast<float>(height)).reduced(2.0f);
-    const float radius = std::min(bounds.getWidth(), bounds.getHeight()) * 0.5f;
+                                               static_cast<float>(width), static_cast<float>(height)).reduced(1.0f);
+    const float size = std::min(bounds.getWidth(), bounds.getHeight());
     const float cx = bounds.getCentreX();
     const float cy = bounds.getCentreY();
     const float angle = rotaryStartAngle + sliderPos * (rotaryEndAngle - rotaryStartAngle);
-    const bool isHero = (radius >= 34.0f);
+    const float midAngle = 0.5f * (rotaryStartAngle + rotaryEndAngle);
     const bool enabled = slider.isEnabled();
-    const float arcRadius = radius - (isHero ? 4.5f : 3.2f);
-    const float arcThickness = isHero ? 4.0f : 2.2f;
-
-    juce::Path trackArc;
-    trackArc.addCentredArc(cx, cy, arcRadius, arcRadius, 0.0f, rotaryStartAngle, rotaryEndAngle, true);
-    g.setColour(juce::Colour(0xff272e2a));
-    g.strokePath(trackArc, juce::PathStrokeType(arcThickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-
-    if (sliderPos > 0.002f)
-    {
-        juce::Path activeArc;
-        activeArc.addCentredArc(cx, cy, arcRadius, arcRadius, 0.0f, rotaryStartAngle, angle, true);
-        if (enabled)
-        {
-            g.setColour(Palette::kPhosphor.withAlpha(isHero ? 0.28f : 0.22f));
-            g.strokePath(activeArc, juce::PathStrokeType(arcThickness + (isHero ? 5.0f : 3.0f),
-                                                         juce::PathStrokeType::curved,
-                                                         juce::PathStrokeType::rounded));
-        }
-        g.setColour(enabled ? Palette::kPhosphor : Palette::kPhosphorDim.withAlpha(0.55f));
-        g.strokePath(activeArc, juce::PathStrokeType(arcThickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-    }
-
-    const int numTicks = isHero ? 15 : 9;
-    for (int i = 0; i < numTicks; ++i)
-    {
-        const float t = static_cast<float>(i) / static_cast<float>(numTicks - 1);
-        const float ta = rotaryStartAngle + t * (rotaryEndAngle - rotaryStartAngle);
-        const float r1 = arcRadius - (isHero ? 5.0f : 3.6f);
-        const float r2 = r1 - (isHero ? 3.2f : 1.7f);
-        g.setColour((enabled && t <= sliderPos + 0.01f) ? Palette::kPhosphor.withAlpha(0.8f) : juce::Colour(0xff3d4540));
-        g.drawLine(cx + std::sin(ta) * r1, cy - std::cos(ta) * r1,
-                   cx + std::sin(ta) * r2, cy - std::cos(ta) * r2, 1.0f);
-    }
-
-    const float knobR = arcRadius - (isHero ? 9.5f : 5.5f);
-    g.setColour(juce::Colour(0xb0000000));
-    g.fillEllipse(cx - knobR, cy - knobR + (isHero ? 3.0f : 2.0f), knobR * 2.0f, knobR * 2.0f);
-
-    juce::ColourGradient skirtGrad(juce::Colour(0xff49504c), cx - knobR * 0.45f, cy - knobR * 0.65f,
-                                   juce::Colour(0xff101311), cx + knobR * 0.55f, cy + knobR * 0.7f, true);
-    g.setGradientFill(skirtGrad);
-    g.fillEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f);
-
-    const float capR = knobR * 0.78f;
     const bool hovered = enabled && slider.isMouseOverOrDragging();
+    const bool isHero = (size >= 62.0f);
+
+    const auto styleName = slider.getProperties().getWithDefault("knobStyle", juce::String("pad")).toString();
+    const bool bipolar = static_cast<bool>(slider.getProperties().getWithDefault("bipolar", false));
+    const bool onDark = static_cast<bool>(slider.getProperties().getWithDefault("onDark", false));
+
+    struct KnobColors
+    {
+        juce::Colour rim, top, hi, ptr, activeTick;
+    };
+
+    KnobColors pal;
+    if (styleName == "charcoal")
+        pal = { juce::Colour(0xff1d2022), juce::Colour(0xff2e3235), juce::Colour(0xff42474b), juce::Colour(0xfff2efe8),
+                onDark ? Palette::kTeal : juce::Colour(0xff26292c) };
+    else if (styleName == "cream")
+        pal = { juce::Colour(0xff9e9a90), juce::Colour(0xffe5e2d9), juce::Colour(0xfff4f2ec), juce::Colour(0xff1e2123),
+                juce::Colour(0xff2a2e31) };
+    else if (styleName == "red")
+        pal = { Palette::kCrimsonDark, juce::Colour(0xffc83e35), juce::Colour(0xffdf5d55), juce::Colour(0xfffaf7f0),
+                Palette::kCrimson };
+    else // "pad"
+        pal = { juce::Colour(0xff827e75), juce::Colour(0xffb4b0a6), juce::Colour(0xffcfcbc2), juce::Colour(0xff1e2123),
+                onDark ? Palette::kTeal : juce::Colour(0xff2a2e31) };
+
+    const float rTickOut = size * 0.48f;
+    const float rTickIn = size * 0.415f;
+    const float rRim = size * 0.355f;
+    const float rTop = size * 0.305f;
+
+    // 13-tick precision ring with true bipolar (center-origin) vs unipolar (7 o'clock) arc logic
+    constexpr int kNumTicks = 13;
+    const float angleDegFromCenter = (angle - midAngle) * (180.0f / juce::MathConstants<float>::pi);
+    const bool nearCenter = std::abs(angleDegFromCenter) < 4.5f;
+
+    for (int i = 0; i < kNumTicks; ++i)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(kNumTicks - 1);
+        const float ta = rotaryStartAngle + t * (rotaryEndAngle - rotaryStartAngle);
+        const float sinA = std::sin(ta);
+        const float cosA = -std::cos(ta);
+
+        bool isActive = false;
+        if (bipolar)
+        {
+            if (nearCenter)
+                isActive = (i == 6);
+            else if (angle > midAngle)
+                isActive = (ta >= midAngle - 0.01f && ta <= angle + 0.03f);
+            else
+                isActive = (ta <= midAngle + 0.01f && ta >= angle - 0.03f);
+        }
+        else
+        {
+            isActive = (ta <= angle + 0.03f);
+        }
+
+        const juce::Colour activeCol = (bipolar && !nearCenter) ? Palette::kCrimson : pal.activeTick;
+        const juce::Colour inactiveCol = onDark ? juce::Colour(0xff464c50) : juce::Colour(0xff9e9a90);
+        g.setColour((enabled && isActive) ? activeCol : inactiveCol);
+
+        const float sw = (i == 0 || i == 6 || i == 12) ? 1.35f : 0.9f;
+        g.drawLine(cx + sinA * rTickIn, cy + cosA * rTickIn,
+                   cx + sinA * rTickOut, cy + cosA * rTickOut, sw);
+    }
+
+    // Subtle grounding shadow
+    g.setColour(juce::Colour(0x2d0f1113));
+    g.fillEllipse(cx - rRim, cy - rRim + 1.5f, rRim * 2.0f, rRim * 2.0f);
+
+    // Subtle hover feedback ring
     if (hovered)
     {
-        g.setColour(Palette::kPhosphor.withAlpha(isHero ? 0.24f : 0.20f));
-        g.drawEllipse(cx - knobR - 1.5f, cy - knobR - 1.5f, (knobR + 1.5f) * 2.0f, (knobR + 1.5f) * 2.0f, 1.4f);
+        g.setColour((styleName == "red" ? Palette::kCrimson : Palette::kTeal).withAlpha(0.35f));
+        g.drawEllipse(cx - rRim - 1.3f, cy - rRim - 1.3f, (rRim + 1.3f) * 2.0f, (rRim + 1.3f) * 2.0f, 1.2f);
     }
 
-    juce::ColourGradient capGrad(juce::Colour(isHero ? 0xff707873 : (hovered ? 0xff343c38 : 0xff2b312e)),
-                                 cx - capR * 0.45f, cy - capR * 0.55f,
-                                 juce::Colour(0xff121513), cx + capR * 0.55f, cy + capR * 0.6f, true);
-    g.setGradientFill(capGrad);
-    g.fillEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f);
+    // Base rim skirt
+    g.setColour(pal.rim);
+    g.fillEllipse(cx - rRim, cy - rRim + 0.4f, rRim * 2.0f, rRim * 2.0f);
 
-    g.setColour(hovered ? Palette::kPhosphor.withAlpha(0.55f) : juce::Colour(0x3ce5f2e8));
-    g.drawEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f, 0.9f);
+    // Machined flat-top cap with crisp specular highlight rim
+    g.setColour(hovered ? pal.top.brighter(0.05f) : pal.top);
+    g.fillEllipse(cx - rTop, cy - rTop - 0.5f, rTop * 2.0f, rTop * 2.0f);
+    g.setColour(pal.hi);
+    g.drawEllipse(cx - rTop, cy - rTop - 0.5f, rTop * 2.0f, rTop * 2.0f, 0.85f);
 
-    const float ptrLen = capR * 0.80f;
-    const float ptrStart = capR * 0.16f;
-    const float sinA = std::sin(angle);
-    const float cosA = -std::cos(angle);
-    g.setColour(enabled ? Palette::kIvory : Palette::kIvoryDim);
-    g.drawLine(cx + sinA * ptrStart, cy + cosA * ptrStart,
-               cx + sinA * ptrLen, cy + cosA * ptrLen,
-               isHero ? 2.5f : 1.8f);
+    // High-contrast pointer line
+    const float sinP = std::sin(angle);
+    const float cosP = -std::cos(angle);
+    const float p1 = rTop * 0.24f;
+    const float p2 = rTop * 0.88f;
+    g.setColour(enabled ? pal.ptr : pal.ptr.withAlpha(0.45f));
+    g.drawLine(cx + sinP * p1, cy - 0.5f + cosP * p1,
+               cx + sinP * p2, cy - 0.5f + cosP * p2,
+               isHero ? 2.4f : 1.75f);
+}
+
+void CratewarmerLookAndFeel::drawLinearSlider(juce::Graphics& g,
+                                              int x, int y, int width, int height,
+                                              float sliderPos, float, float,
+                                              juce::Slider::SliderStyle style,
+                                              juce::Slider& slider)
+{
+    const bool enabled = slider.isEnabled();
+    const bool hovered = enabled && slider.isMouseOverOrDragging();
+
+    if (style == juce::Slider::LinearHorizontal)
+    {
+        const float trackH = 11.0f;
+        const float trackY = static_cast<float>(y) + (static_cast<float>(height) - trackH) * 0.5f;
+        const float trackX = static_cast<float>(x) + 4.0f;
+        const float trackW = std::max(10.0f, static_cast<float>(width) - 8.0f);
+        const juce::Rectangle<float> track(trackX, trackY, trackW, trackH);
+
+        // Recessed stone-grey track
+        g.setColour(juce::Colour(0xffbab6ac));
+        g.fillRoundedRectangle(track, 2.5f);
+
+        const float clampedPos = juce::jlimit(track.getX(), track.getRight(), sliderPos);
+        const float fillW = std::max(0.0f, clampedPos - track.getX());
+        if (fillW > 1.0f)
+        {
+            g.setColour(enabled ? juce::Colour(0xff2c3033) : juce::Colour(0xff787a7c));
+            g.fillRoundedRectangle(track.getX() + 0.5f, track.getY() + 0.5f, fillW, trackH - 1.0f, 1.5f);
+        }
+
+        g.setColour(Palette::kLightKeyBorder);
+        g.drawRoundedRectangle(track.reduced(0.5f), 2.5f, 1.0f);
+
+        // Cream thumb with crimson center tick
+        const float thumbW = 11.0f;
+        const float thumbH = 14.0f;
+        const float tx = juce::jlimit(track.getX() - 1.0f, track.getRight() - thumbW + 1.0f, clampedPos - thumbW * 0.5f);
+        const float ty = track.getCentreY() - thumbH * 0.5f;
+        const juce::Rectangle<float> thumb(tx, ty, thumbW, thumbH);
+
+        g.setColour(juce::Colour(0x38000000));
+        g.fillRoundedRectangle(thumb.translated(0.0f, 1.0f), 2.0f);
+
+        juce::ColourGradient thumbGrad(hovered ? juce::Colour(0xfff5f3ec) : juce::Colour(0xffece9e0),
+                                       tx, ty, juce::Colour(0xffd4d0c6), tx, ty + thumbH, false);
+        g.setGradientFill(thumbGrad);
+        g.fillRoundedRectangle(thumb, 2.0f);
+        g.setColour(juce::Colour(0xff3c4043));
+        g.drawRoundedRectangle(thumb.reduced(0.5f), 2.0f, 1.0f);
+
+        // Crimson hairline marker
+        g.setColour(Palette::kCrimson);
+        g.fillRect(thumb.getCentreX() - 0.75f, ty + 3.0f, 1.5f, thumbH - 6.0f);
+        return;
+    }
+
+    if (style == juce::Slider::LinearVertical)
+    {
+        const float trackW = 10.0f;
+        const float trackX = static_cast<float>(x) + (static_cast<float>(width) - trackW) * 0.5f;
+        const float trackY = static_cast<float>(y) + 5.0f;
+        const float trackH = std::max(14.0f, static_cast<float>(height) - 10.0f);
+        const juce::Rectangle<float> track(trackX, trackY, trackW, trackH);
+
+        // Dark recessed console channel
+        g.setColour(juce::Colour(0xff262a2d));
+        g.fillRoundedRectangle(track, 2.5f);
+
+        const float clampedY = juce::jlimit(track.getY(), track.getBottom(), sliderPos);
+        const float fillH = std::max(0.0f, track.getBottom() - 1.0f - clampedY);
+        if (fillH > 1.0f)
+        {
+            g.setColour(juce::Colour(0xff539e94));
+            g.fillRoundedRectangle(track.getX() + 1.5f, clampedY, trackW - 3.0f, fillH, 1.0f);
+        }
+
+        g.setColour(Palette::kDarkBandBorder);
+        g.drawRoundedRectangle(track.reduced(0.5f), 2.5f, 1.0f);
+
+        // Tactile console fader cap (dark for input, cream for output)
+        const bool darkCap = (slider.getProperties().getWithDefault("faderCap", juce::String("light")).toString() == "dark");
+        const float capW = 24.0f;
+        const float capH = 11.0f;
+        const float cx = track.getCentreX() - capW * 0.5f;
+        const float cy = juce::jlimit(track.getY() - 2.0f, track.getBottom() - capH + 2.0f, clampedY - capH * 0.5f);
+        const juce::Rectangle<float> cap(cx, cy, capW, capH);
+
+        g.setColour(juce::Colour(0x40000000));
+        g.fillRoundedRectangle(cap.translated(0.0f, 1.2f), 2.0f);
+
+        if (darkCap)
+        {
+            juce::ColourGradient capGrad(hovered ? juce::Colour(0xff474c50) : juce::Colour(0xff3c4044),
+                                         cx, cy, juce::Colour(0xff272b2e), cx, cy + capH, false);
+            g.setGradientFill(capGrad);
+            g.fillRoundedRectangle(cap, 2.0f);
+            g.setColour(juce::Colour(0xff181a1c));
+            g.drawRoundedRectangle(cap.reduced(0.5f), 2.0f, 1.0f);
+            g.setColour(juce::Colour(0xfff0ece3));
+            g.fillRect(cx + 5.0f, cap.getCentreY() - 0.75f, capW - 10.0f, 1.5f);
+        }
+        else
+        {
+            juce::ColourGradient capGrad(hovered ? juce::Colour(0xfff5f3ec) : juce::Colour(0xffece9e0),
+                                         cx, cy, juce::Colour(0xffcfcbc1), cx, cy + capH, false);
+            g.setGradientFill(capGrad);
+            g.fillRoundedRectangle(cap, 2.0f);
+            g.setColour(juce::Colour(0xff383c3f));
+            g.drawRoundedRectangle(cap.reduced(0.5f), 2.0f, 1.0f);
+            g.setColour(Palette::kInkDark);
+            g.fillRect(cx + 5.0f, cap.getCentreY() - 0.75f, capW - 10.0f, 1.5f);
+        }
+        return;
+    }
+
+    LookAndFeel_V4::drawLinearSlider(g, x, y, width, height, sliderPos, 0.0f, 0.0f, style, slider);
+}
+
+juce::Label* CratewarmerLookAndFeel::createSliderTextBox(juce::Slider& slider)
+{
+    auto* l = LookAndFeel_V4::createSliderTextBox(slider);
+    l->setFont(makeRetroFont(7.8f, true));
+    l->setColour(juce::Label::backgroundColourId, Palette::kLcdBoxBg);
+    l->setColour(juce::Label::textColourId, Palette::kTeal);
+    l->setColour(juce::Label::outlineColourId, juce::Colour(0xff2a3d42));
+    l->setColour(juce::Label::textWhenEditingColourId, Palette::kTealBright);
+    l->setColour(juce::Label::backgroundWhenEditingColourId, Palette::kLcdCenter);
+    return l;
 }
 
 void CratewarmerLookAndFeel::drawToggleButton(juce::Graphics& g,
@@ -347,58 +403,86 @@ void CratewarmerLookAndFeel::drawToggleButton(juce::Graphics& g,
 
     if (button.getComponentID() == "powerLed")
     {
-        const float r = std::min(bounds.getWidth(), bounds.getHeight()) * 0.36f;
+        const float r = 6.5f;
         const float cx = bounds.getCentreX();
         const float cy = bounds.getCentreY();
 
-        if (isOn)
-        {
-            g.setColour(Palette::kPhosphorGlow);
-            g.fillEllipse(cx - r * 1.65f, cy - r * 1.65f, r * 3.3f, r * 3.3f);
-        }
-
-        // Recessed bezel + glowing dome LED
-        g.setColour(juce::Colour(0xff0b0e0c));
-        g.fillEllipse(cx - r - 1.5f, cy - r - 1.5f, (r + 1.5f) * 2.0f, (r + 1.5f) * 2.0f);
-
-        juce::ColourGradient dome(isOn ? Palette::kPhosphorBright : juce::Colour(0xff3a423d),
-                                  cx - r * 0.3f, cy - r * 0.35f,
-                                  isOn ? Palette::kPhosphorDim : juce::Colour(0xff1d2220),
-                                  cx + r * 0.5f, cy + r * 0.5f, true);
-        g.setGradientFill(dome);
+        g.setColour(isOn ? Palette::kPanelTop : Palette::kChassisBot);
         g.fillEllipse(cx - r, cy - r, r * 2.0f, r * 2.0f);
 
-        g.setColour(highlighted ? Palette::kPhosphorBright : juce::Colour(0xff4a534d));
-        g.drawEllipse(cx - r, cy - r, r * 2.0f, r * 2.0f, 0.9f);
+        g.setColour(isOn ? juce::Colour(0xffa8352d) : (highlighted ? Palette::kInkSub : juce::Colour(0xff827f76)));
+        g.drawEllipse(cx - r, cy - r, r * 2.0f, r * 2.0f, 1.15f);
+
+        const float dotR = isOn ? 3.2f : 2.7f;
+        if (isOn)
+        {
+            g.setColour(Palette::kCrimsonBright.withAlpha(0.32f));
+            g.fillEllipse(cx - dotR * 1.55f, cy - dotR * 1.55f, dotR * 3.1f, dotR * 3.1f);
+        }
+        g.setColour(isOn ? Palette::kCrimsonBright : juce::Colour(0xff949087));
+        g.fillEllipse(cx - dotR, cy - dotR, dotR * 2.0f, dotR * 2.0f);
         return;
     }
 
-    // Standard hardware LED pill (BYPASS = red, greenPill = dusty phosphor green)
-    const bool isGreenPill = (button.getComponentID() == "greenPill");
-    const auto activeLed = isGreenPill ? Palette::kPhosphor : Palette::kWarnRed;
-    const auto activeBg = isGreenPill ? juce::Colour(0xff14241a) : juce::Colour(0xff2b1a16);
+    const bool isDarkKey = (button.getComponentID() == "darkBypass");
+    const auto pill = bounds.reduced(0.5f);
 
-    const auto pill = bounds.reduced(1.0f);
-    g.setColour(isOn ? activeBg : Palette::kPanelRecessed);
-    g.fillRoundedRectangle(pill, 4.0f);
-    g.setColour(isOn ? activeLed : (highlighted ? Palette::kIvoryMuted : Palette::kPanelBevelLight));
-    g.drawRoundedRectangle(pill, 4.0f, 1.0f);
+    if (isDarkKey)
+    {
+        juce::ColourGradient grad(highlighted ? Palette::kDarkKeyTop.brighter(0.08f) : Palette::kDarkKeyTop,
+                                  pill.getX(), pill.getY(),
+                                  Palette::kDarkKeyBot, pill.getX(), pill.getBottom(), false);
+        g.setGradientFill(grad);
+        g.fillRoundedRectangle(pill, 3.0f);
+        g.setColour(isOn ? Palette::kCrimson : Palette::kDarkKeyBorder);
+        g.drawRoundedRectangle(pill, 3.0f, 1.0f);
 
-    const float ledR = isGreenPill ? 2.8f : 3.2f;
-    const float ledX = pill.getX() + (isGreenPill ? 9.0f : 10.0f);
-    const float ledY = pill.getCentreY();
+        const float dotR = 2.8f;
+        const float dotX = pill.getX() + 12.0f;
+        const float dotY = pill.getCentreY();
+        if (isOn)
+        {
+            g.setColour(Palette::kCrimsonBright.withAlpha(0.38f));
+            g.fillEllipse(dotX - 5.0f, dotY - 5.0f, 10.0f, 10.0f);
+        }
+        g.setColour(isOn ? Palette::kCrimsonBright : juce::Colour(0xff7d8186));
+        g.fillEllipse(dotX - dotR, dotY - dotR, dotR * 2.0f, dotR * 2.0f);
+
+        g.setColour(isOn ? Palette::kWordmarkLight : Palette::kDarkKeyText);
+        g.setFont(makeRetroFont(9.4f, true));
+        g.drawText(button.getButtonText(),
+                   pill.withLeft(dotX + 6.5f).toNearestInt(),
+                   juce::Justification::centredLeft, false);
+        return;
+    }
+
+    // Light stone-grey tactile pill with crimson active LED dot (auto, clip, ext)
+    juce::ColourGradient grad(highlighted ? Palette::kLightKeyTop.brighter(0.04f) : Palette::kLightKeyTop,
+                              pill.getX(), pill.getY(),
+                              Palette::kLightKeyBot, pill.getX(), pill.getBottom(), false);
+    g.setGradientFill(grad);
+    g.fillRoundedRectangle(pill, 3.0f);
+
+    g.setColour(juce::Colour(0x90ffffff));
+    g.drawHorizontalLine(static_cast<int>(pill.getY() + 1.0f), pill.getX() + 2.0f, pill.getRight() - 2.0f);
+    g.setColour(isOn ? juce::Colour(0xff6b6860) : Palette::kLightKeyBorder);
+    g.drawRoundedRectangle(pill, 3.0f, 1.0f);
+
+    const float dotR = 2.7f;
+    const float dotX = pill.getX() + 9.0f;
+    const float dotY = pill.getCentreY();
     if (isOn)
     {
-        g.setColour(activeLed.withAlpha(0.35f));
-        g.fillEllipse(ledX - 5.5f, ledY - 5.5f, 11.0f, 11.0f);
+        g.setColour(Palette::kCrimsonBright.withAlpha(0.35f));
+        g.fillEllipse(dotX - 4.8f, dotY - 4.8f, 9.6f, 9.6f);
     }
-    g.setColour(isOn ? activeLed : juce::Colour(0xff383f3b));
-    g.fillEllipse(ledX - ledR, ledY - ledR, ledR * 2.0f, ledR * 2.0f);
+    g.setColour(isOn ? Palette::kCrimsonBright : juce::Colour(0xff969288));
+    g.fillEllipse(dotX - dotR, dotY - dotR, dotR * 2.0f, dotR * 2.0f);
 
-    g.setColour(isOn ? Palette::kIvory : Palette::kIvoryMuted);
-    g.setFont(makeRetroFont(isGreenPill ? 8.8f : 10.0f, true));
+    g.setColour(isOn ? Palette::kInkDark : Palette::kInkSub);
+    g.setFont(makeRetroFont(8.8f, true));
     g.drawText(button.getButtonText(),
-               pill.withLeft(ledX + 6.5f).toNearestInt(),
+               pill.withLeft(dotX + 5.5f).toNearestInt(),
                juce::Justification::centredLeft, false);
 }
 
@@ -409,69 +493,153 @@ void CratewarmerLookAndFeel::drawComboBox(juce::Graphics& g,
                                           juce::ComboBox& box)
 {
     const auto bounds = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height)).reduced(0.5f);
-    g.setColour(box.isEnabled() ? Palette::kLcdBg : juce::Colour(0xff101311));
+    const bool enabled = box.isEnabled();
+    const bool tealBorder = static_cast<bool>(box.getProperties().getWithDefault("tealBorder", false));
+
+    juce::ColourGradient grad(enabled ? Palette::kComboTop : juce::Colour(0xff424548),
+                              0.0f, 0.0f,
+                              enabled ? Palette::kComboBot : juce::Colour(0xff3a3d40),
+                              0.0f, static_cast<float>(height), false);
+    g.setGradientFill(grad);
     g.fillRoundedRectangle(bounds, 3.0f);
-    g.setColour(box.isEnabled() ? Palette::kPanelBevelLight : juce::Colour(0xff252a27));
-    g.drawRoundedRectangle(bounds, 3.0f, 0.9f);
+
+    g.setColour(tealBorder ? juce::Colour(0xff4a8c83) : (enabled ? Palette::kComboBorder : juce::Colour(0xff6b6f72)));
+    g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
 
     juce::Path arrow;
-    const float cx = static_cast<float>(buttonX) + static_cast<float>(buttonW) * 0.52f;
-    const float cy = static_cast<float>(buttonY) + static_cast<float>(buttonH) * 0.5f;
-    arrow.addTriangle(cx - 3.3f, cy - 1.6f, cx + 3.3f, cy - 1.6f, cx, cy + 2.6f);
-    g.setColour(box.isEnabled() ? Palette::kPhosphor : Palette::kIvoryDim);
+    const float cx = static_cast<float>(buttonX) + static_cast<float>(buttonW) * 0.55f;
+    const float cy = static_cast<float>(buttonY) + static_cast<float>(buttonH) * 0.52f;
+    arrow.addTriangle(cx - 3.0f, cy - 1.6f, cx + 3.0f, cy - 1.6f, cx, cy + 2.4f);
+    g.setColour(enabled ? Palette::kTeal : Palette::kInkMuted);
     g.fillPath(arrow);
 }
 
 juce::Font CratewarmerLookAndFeel::getComboBoxFont(juce::ComboBox&)
 {
-    return makeRetroFont(9.5f, true);
+    return makeRetroFont(9.0f, true);
 }
 
 juce::Font CratewarmerLookAndFeel::getPopupMenuFont()
 {
-    return makeRetroFont(11.0f, false);
+    return makeRetroFont(10.5f, false);
 }
 
 void CratewarmerLookAndFeel::drawButtonBackground(juce::Graphics& g,
                                                   juce::Button& button,
-                                                  const juce::Colour& backgroundColour,
+                                                  const juce::Colour&,
                                                   bool highlighted,
                                                   bool down)
 {
     const auto bounds = button.getLocalBounds().toFloat().reduced(0.5f);
-    const bool isPill = (button.getComponentID() == "pill");
-    const float radius = isPill ? (bounds.getHeight() * 0.5f) : 3.0f;
+    const auto id = button.getComponentID();
     const bool isOn = button.getToggleState();
 
-    auto fill = backgroundColour;
-    if (isOn)
-        fill = Palette::kPhosphor;
-    else if (down)
-        fill = fill.brighter(0.18f);
-    else if (highlighted)
-        fill = fill.brighter(0.10f);
+    if (id == "lcdBtn")
+    {
+        drawLcdWell(g, bounds, 3.0f, true);
+        if (highlighted)
+        {
+            g.setColour(Palette::kTeal.withAlpha(0.55f));
+            g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
+        }
+        return;
+    }
 
-    g.setColour(fill);
-    g.fillRoundedRectangle(bounds, radius);
-    g.setColour(isOn ? Palette::kPhosphorBright : (highlighted ? Palette::kPhosphorDim : Palette::kPanelBevelLight));
-    g.drawRoundedRectangle(bounds, radius, 0.9f);
+    if (id == "darkKey")
+    {
+        auto top = isOn ? Palette::kCrimsonBright : Palette::kDarkKeyTop;
+        auto bot = isOn ? Palette::kCrimson : Palette::kDarkKeyBot;
+        if (down) { top = top.darker(0.08f); bot = bot.darker(0.08f); }
+        else if (highlighted) { top = top.brighter(0.08f); bot = bot.brighter(0.06f); }
+
+        juce::ColourGradient grad(top, bounds.getX(), bounds.getY(), bot, bounds.getX(), bounds.getBottom(), false);
+        g.setGradientFill(grad);
+        g.fillRoundedRectangle(bounds, 3.0f);
+
+        g.setColour(juce::Colour(0x18ffffff));
+        g.drawHorizontalLine(static_cast<int>(bounds.getY() + 1.0f), bounds.getX() + 2.0f, bounds.getRight() - 2.0f);
+        g.setColour(isOn ? Palette::kCrimsonDark : (highlighted ? juce::Colour(0xff60666c) : Palette::kDarkKeyBorder));
+        g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
+        return;
+    }
+
+    if (id == "dangerKey")
+    {
+        auto fill = down ? Palette::kCrimsonDark : (highlighted ? Palette::kCrimsonBright : Palette::kCrimson);
+        g.setColour(fill);
+        g.fillRoundedRectangle(bounds, 3.0f);
+        g.setColour(Palette::kCrimsonDark);
+        g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
+        return;
+    }
+
+    // Default tactile stone-grey hardware key (e.g., snap, overlay category buttons, close, reroll)
+    if (isOn)
+    {
+        juce::ColourGradient grad(Palette::kComboTop, bounds.getX(), bounds.getY(),
+                                  Palette::kDarkBandBot, bounds.getX(), bounds.getBottom(), false);
+        g.setGradientFill(grad);
+        g.fillRoundedRectangle(bounds, 3.0f);
+        g.setColour(Palette::kDarkBandBorder);
+        g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
+        return;
+    }
+
+    auto top = Palette::kLightKeyTop;
+    auto bot = Palette::kLightKeyBot;
+    if (down) { top = top.darker(0.06f); bot = bot.darker(0.06f); }
+    else if (highlighted) { top = top.brighter(0.04f); bot = bot.brighter(0.02f); }
+
+    juce::ColourGradient grad(top, bounds.getX(), bounds.getY(), bot, bounds.getX(), bounds.getBottom(), false);
+    g.setGradientFill(grad);
+    g.fillRoundedRectangle(bounds, 3.0f);
+
+    g.setColour(juce::Colour(0x90ffffff));
+    g.drawHorizontalLine(static_cast<int>(bounds.getY() + 1.0f), bounds.getX() + 2.0f, bounds.getRight() - 2.0f);
+    g.setColour(highlighted ? juce::Colour(0xff6b6860) : Palette::kLightKeyBorder);
+    g.drawRoundedRectangle(bounds, 3.0f, 1.0f);
 }
 
 void CratewarmerLookAndFeel::drawButtonText(juce::Graphics& g,
                                             juce::TextButton& button,
                                             bool, bool)
 {
+    const auto id = button.getComponentID();
     const bool isOn = button.getToggleState();
-    g.setColour(isOn ? juce::Colour(0xff0b130d) : button.findColour(juce::TextButton::textColourOffId));
-    g.setFont(makeRetroFont(9.8f, true));
+
+    juce::Colour textCol = Palette::kInkDark;
+    float fontSize = 9.2f;
+
+    if (id == "lcdBtn")
+    {
+        textCol = Palette::kTeal;
+        fontSize = 10.0f;
+    }
+    else if (id == "darkKey")
+    {
+        textCol = isOn ? Palette::kWordmarkLight : Palette::kDarkKeyText;
+        fontSize = 9.2f;
+    }
+    else if (id == "dangerKey")
+    {
+        textCol = Palette::kWordmarkLight;
+        fontSize = 9.2f;
+    }
+    else if (isOn)
+    {
+        textCol = Palette::kTeal;
+    }
+
+    g.setColour(textCol);
+    g.setFont(makeRetroFont(fontSize, true));
     g.drawFittedText(button.getButtonText(), button.getLocalBounds().reduced(3, 1),
                      juce::Justification::centred, 1);
 }
 
 void CratewarmerLookAndFeel::drawPopupMenuBackground(juce::Graphics& g, int width, int height)
 {
-    g.fillAll(juce::Colour(0xff0d130f));
-    g.setColour(Palette::kPhosphorDim);
+    g.fillAll(Palette::kLcdBoxBg);
+    g.setColour(Palette::kTealDim);
     g.drawRect(0, 0, width, height, 1);
 }
 
@@ -480,26 +648,26 @@ void CratewarmerLookAndFeel::drawBubble(juce::Graphics& g,
                                         const juce::Point<float>&,
                                         const juce::Rectangle<float>& body)
 {
-    g.setColour(Palette::kLcdBg);
+    g.setColour(Palette::kLcdBoxBg);
     g.fillRoundedRectangle(body, 3.0f);
-    g.setColour(Palette::kPhosphor);
+    g.setColour(Palette::kTeal);
     g.drawRoundedRectangle(body.reduced(0.5f), 3.0f, 1.0f);
 }
 
 juce::Font CratewarmerLookAndFeel::getSliderPopupFont(juce::Slider&)
 {
-    return makeRetroFont(10.0f, true);
+    return makeRetroFont(9.5f, true);
 }
 
 juce::Rectangle<int> CratewarmerLookAndFeel::getTooltipBounds(const juce::String& tipText,
                                                               juce::Point<int> screenPos,
                                                               juce::Rectangle<int> parentArea)
 {
-    const auto font = makeRetroFont(10.5f, false);
+    const auto font = makeRetroFont(10.0f, false);
     const int maxW = 280;
     juce::AttributedString s;
     s.setJustification(juce::Justification::centredLeft);
-    s.append(tipText, font, Palette::kIvory);
+    s.append(tipText, font, Palette::kTealBright);
 
     juce::TextLayout tl;
     tl.createLayout(s, static_cast<float>(maxW));
@@ -517,14 +685,14 @@ void CratewarmerLookAndFeel::drawTooltip(juce::Graphics& g,
                                          int height)
 {
     const auto bounds = juce::Rectangle<float>(0.0f, 0.0f, static_cast<float>(width), static_cast<float>(height));
-    g.setColour(juce::Colour(0xf20a130d));
+    g.setColour(Palette::kLcdBoxBg.withAlpha(0.96f));
     g.fillRoundedRectangle(bounds, 3.0f);
-    g.setColour(Palette::kPhosphor.withAlpha(0.9f));
+    g.setColour(Palette::kTeal.withAlpha(0.85f));
     g.drawRoundedRectangle(bounds.reduced(0.5f), 3.0f, 1.0f);
 
     juce::AttributedString s;
     s.setJustification(juce::Justification::centredLeft);
-    s.append(text, makeRetroFont(10.5f, false), Palette::kIvory);
+    s.append(text, makeRetroFont(10.0f, false), Palette::kTealBright);
 
     juce::TextLayout tl;
     tl.createLayout(s, static_cast<float>(width - 16));

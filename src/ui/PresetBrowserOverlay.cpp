@@ -6,17 +6,20 @@ namespace cratewarmer::ui
 PresetBrowserOverlay::PresetBrowserOverlay(PresetManager& presetManager)
     : presetManager_(presetManager)
 {
-    titleLabel_.setFont(makeRetroFont(14.0f, true));
-    titleLabel_.setColour(juce::Label::textColourId, Palette::kPhosphorBright);
+    titleLabel_.setFont(makeRetroFont(12.5f, true));
+    titleLabel_.setColour(juce::Label::textColourId, Palette::kWordmarkLight);
     addAndMakeVisible(titleLabel_);
 
-    searchBox_.setFont(makeRetroFont(11.0f, false));
-    searchBox_.setTextToShowWhenEmpty("search presets...", Palette::kIvoryDim);
+    searchBox_.setFont(makeRetroFont(10.5f, false));
+    searchBox_.setColour(juce::TextEditor::backgroundColourId, Palette::kLcdBoxBg);
+    searchBox_.setColour(juce::TextEditor::textColourId, Palette::kTeal);
+    searchBox_.setColour(juce::TextEditor::outlineColourId, Palette::kLcdBorder);
+    searchBox_.setColour(juce::TextEditor::focusedOutlineColourId, Palette::kTeal);
+    searchBox_.setTextToShowWhenEmpty("search presets...", Palette::kTealMuted.withAlpha(0.65f));
     searchBox_.onTextChange = [this] { refreshList(); };
     addAndMakeVisible(searchBox_);
 
-    deleteBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2a1916));
-    deleteBtn_.setColour(juce::TextButton::textColourOffId, Palette::kWarnRed);
+    deleteBtn_.setComponentID("dangerKey");
     deleteBtn_.onClick = [this] {
         const int row = listBox_.getSelectedRow();
         if (row >= 0 && row < static_cast<int>(filteredIndices_.size()))
@@ -28,8 +31,7 @@ PresetBrowserOverlay::PresetBrowserOverlay(PresetManager& presetManager)
     };
     addAndMakeVisible(deleteBtn_);
 
-    closeBtn_.setColour(juce::TextButton::buttonColourId, Palette::kPanelRecessed);
-    closeBtn_.setColour(juce::TextButton::textColourOffId, Palette::kIvory);
+    closeBtn_.setComponentID("darkKey");
     closeBtn_.onClick = [this] {
         if (onCloseRequested)
             onCloseRequested();
@@ -39,8 +41,6 @@ PresetBrowserOverlay::PresetBrowserOverlay(PresetManager& presetManager)
     for (const auto& cat : presetManager_.getCategories())
     {
         auto btn = std::make_unique<juce::TextButton>(cat.toLowerCase());
-        btn->setColour(juce::TextButton::buttonColourId, Palette::kPanelRecessed);
-        btn->setColour(juce::TextButton::textColourOffId, Palette::kIvoryMuted);
         btn->onClick = [this, cat] {
             activeCategory_ = cat;
             for (auto& cb : categoryButtons_)
@@ -55,8 +55,8 @@ PresetBrowserOverlay::PresetBrowserOverlay(PresetManager& presetManager)
 
     listBox_.setModel(this);
     listBox_.setRowHeight(44);
-    listBox_.setColour(juce::ListBox::backgroundColourId, Palette::kLcdBg);
-    listBox_.setColour(juce::ListBox::outlineColourId, Palette::kPhosphorDim);
+    listBox_.setColour(juce::ListBox::backgroundColourId, Palette::kLcdEdge);
+    listBox_.setColour(juce::ListBox::outlineColourId, Palette::kLcdBorder);
     listBox_.setOutlineThickness(1);
     addAndMakeVisible(listBox_);
 
@@ -97,26 +97,33 @@ void PresetBrowserOverlay::paintListBoxItem(int row, juce::Graphics& g, int widt
     const auto& entry = presetManager_.getAllPresets()[static_cast<size_t>(filteredIndices_[static_cast<size_t>(row)])];
     const bool isCurrent = (filteredIndices_[static_cast<size_t>(row)] == presetManager_.getCurrentIndex());
 
-    if (selected || isCurrent)
+    if (isCurrent)
     {
-        g.setColour(Palette::kPhosphor.withAlpha(isCurrent ? 0.22f : 0.12f));
+        g.setColour(Palette::kTeal.withAlpha(0.18f));
+        g.fillRect(0, 0, width, height);
+        g.setColour(Palette::kCrimsonBright);
+        g.fillRect(0, 0, 3, height);
+    }
+    else if (selected)
+    {
+        g.setColour(Palette::kTeal.withAlpha(0.10f));
         g.fillRect(0, 0, width, height);
     }
 
-    g.setColour(Palette::kPhosphorDim.withAlpha(0.35f));
+    g.setColour(Palette::kLcdGrid.withAlpha(0.75f));
     g.drawHorizontalLine(height - 1, 8.0f, static_cast<float>(width - 8));
 
-    g.setColour(isCurrent ? Palette::kPhosphorBright : Palette::kIvory);
-    g.setFont(makeRetroFont(12.0f, true));
-    g.drawText(entry.name.toLowerCase(), 12, 5, width - 140, 18, juce::Justification::centredLeft, true);
+    g.setColour(isCurrent ? Palette::kTeal : Palette::kTealBright);
+    g.setFont(makeRetroFont(11.4f, true));
+    g.drawText(entry.name.toLowerCase(), 12, 5, width - 160, 17, juce::Justification::centredLeft, true);
 
-    g.setColour(Palette::kPhosphor.withAlpha(0.85f));
-    g.setFont(makeRetroFont(9.5f, true));
+    g.setColour(entry.isFactory ? Palette::kAmber : Palette::kCrimsonBright);
+    g.setFont(makeRetroFont(8.8f, true));
     g.drawText("[" + entry.category.toLowerCase() + (entry.isFactory ? "]" : " | user]"),
-               width - 134, 6, 124, 16, juce::Justification::centredRight, false);
+               width - 154, 6, 144, 15, juce::Justification::centredRight, false);
 
-    g.setColour(Palette::kIvoryMuted);
-    g.setFont(makeRetroFont(9.2f, false));
+    g.setColour(Palette::kTealMuted);
+    g.setFont(makeRetroFont(8.8f, false));
     g.drawText(entry.description.toLowerCase(), 12, 23, width - 24, 16, juce::Justification::centredLeft, true);
 }
 
@@ -151,23 +158,20 @@ void PresetBrowserOverlay::mouseDown(const juce::MouseEvent& e)
 
 void PresetBrowserOverlay::paint(juce::Graphics& g)
 {
-    // Dim backdrop over plugin rack
-    g.fillAll(juce::Colour(0xc8080c0a));
+    // Calm dark slate scrim over plugin rack
+    g.fillAll(juce::Colour(0xa816191b));
 
-    g.setColour(juce::Colour(0xee121714));
-    g.fillRoundedRectangle(dialogBounds_, 6.0f);
-    g.setColour(Palette::kPhosphor.withAlpha(0.8f));
-    g.drawRoundedRectangle(dialogBounds_.reduced(0.5f), 6.0f, 1.3f);
+    drawMpcPanel(g, dialogBounds_, 5.0f, false);
 
-    g.setColour(Palette::kPhosphorDim.withAlpha(0.6f));
-    g.drawHorizontalLine(static_cast<int>(dialogBounds_.getY() + 44.0f),
-                         dialogBounds_.getX() + 12.0f, dialogBounds_.getRight() - 12.0f);
+    // Dark charcoal MPC header band with 2px Akai crimson accent stripe
+    const auto headerRect = dialogBounds_.withHeight(44.0f);
+    drawDarkBand(g, headerRect, 5.0f, true);
 }
 
 void PresetBrowserOverlay::resized()
 {
-    const float w = std::min(780.0f, static_cast<float>(getWidth() - 120));
-    const float h = std::min(430.0f, static_cast<float>(getHeight() - 110));
+    const float w = std::min(820.0f, static_cast<float>(getWidth() - 100));
+    const float h = std::min(462.0f, static_cast<float>(getHeight() - 90));
     dialogBounds_ = { (static_cast<float>(getWidth()) - w) * 0.5f,
                       (static_cast<float>(getHeight()) - h) * 0.5f,
                       w, h };
@@ -177,20 +181,24 @@ void PresetBrowserOverlay::resized()
     const int dw = static_cast<int>(dialogBounds_.getWidth());
     const int dh = static_cast<int>(dialogBounds_.getHeight());
 
-    titleLabel_.setBounds(dx + 16, dy + 10, 170, 26);
-    searchBox_.setBounds(dx + 190, dy + 11, dw - 340, 24);
-    deleteBtn_.setBounds(dx + dw - 138, dy + 11, 50, 24);
-    closeBtn_.setBounds(dx + dw - 82, dy + 11, 66, 24);
+    titleLabel_.setBounds(dx + 16, dy + 9, 152, 24);
+    searchBox_.setBounds(dx + 174, dy + 9, dw - 324, 24);
+    deleteBtn_.setBounds(dx + dw - 140, dy + 9, 52, 24);
+    closeBtn_.setBounds(dx + dw - 82, dy + 9, 66, 24);
 
-    // Left category sidebar
-    int cy = dy + 56;
+    // Left category sidebar — cleanly fits all categories with zero overflow
+    const int availH = dh - 64;
+    const int count = std::max(1, static_cast<int>(categoryButtons_.size()));
+    const int gap = 4;
+    const int btnH = std::min(28, (availH - gap * (count - 1)) / count);
+    int cy = dy + 54;
     for (auto& cb : categoryButtons_)
     {
-        cb->setBounds(dx + 14, cy, 134, 28);
-        cy += 33;
+        cb->setBounds(dx + 14, cy, 142, btnH);
+        cy += btnH + gap;
     }
 
-    // Right preset list
-    listBox_.setBounds(dx + 162, dy + 56, dw - 178, dh - 72);
+    // Right preset list LCD
+    listBox_.setBounds(dx + 168, dy + 54, dw - 182, dh - 68);
 }
 } // namespace cratewarmer::ui

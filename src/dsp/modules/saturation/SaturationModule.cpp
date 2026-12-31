@@ -104,20 +104,21 @@ double SaturationModule::shapeSample(SaturationModel model,
             else
                 y = std::tanh(s * (1.08 + character * 0.25)) / (1.0 + 0.08 * character);
             y -= std::tanh(dynBias * 0.92);
-            y /= (0.65 + 0.35 * std::tanh(preGain));
+            y /= std::max(1.0, preGain * oddBoost * 0.62);
             break;
         }
         case SaturationModel::Transformer:
         {
-            // Iron-core saturation: low frequencies drive harder than highs.
+            // Iron-core saturation: low frequencies drive harder than highs with balanced gain staging.
             const double lf = use4x ? transformerPreLP4x_[ch].processLowPass(x)
                                     : transformerPreLP_[ch].processLowPass(x);
             const double hf = x - lf;
-            const double lfDrive = preGain * (1.35 + character * 0.9) * oddBoost;
+            const double lfDrive = preGain * (1.35 + character * 0.85) * oddBoost;
             const double lfSat = std::tanh(lf * lfDrive + bias * 0.8) - std::tanh(bias * 0.8);
-            const double lfNorm = lfSat / std::max(0.8, std::tanh(lfDrive * 0.7));
-            const double hfSat = std::tanh(hf * (1.0 + drive * 1.35)) / std::max(0.8, std::tanh(1.0 + drive * 1.35));
-            y = lfNorm * (0.98 + 0.14 * drive) + hfSat * 0.95;
+            const double lfNorm = lfSat / std::max(1.0, lfDrive * 0.68);
+            const double hfDrive = 1.0 + drive * 1.35;
+            const double hfSat = std::tanh(hf * hfDrive) / std::max(1.0, hfDrive * 0.82);
+            y = lfNorm * (1.04 + 0.14 * drive) + hfSat * 0.98;
             break;
         }
         case SaturationModel::Transistor:
@@ -129,7 +130,7 @@ double SaturationModule::shapeSample(SaturationModel model,
             const double offset = (bias * 0.5) / std::sqrt(1.0 + (bias * 0.5) * (bias * 0.5));
             // Subtle crisp fold term when odd > 0.
             y = (shaped - offset) + (odd * 0.08) * std::sin(std::clamp(s, -1.5, 1.5)) * 0.5;
-            y *= 0.92;
+            y /= std::max(1.0, d * 0.66);
             break;
         }
         case SaturationModel::Console:
@@ -140,7 +141,7 @@ double SaturationModule::shapeSample(SaturationModel model,
             const double comp = s - (0.22 + 0.15 * odd) * std::tanh(s * 0.8) * s * s;
             const double b0 = bias * 0.35;
             const double comp0 = b0 - (0.22 + 0.15 * odd) * std::tanh(b0 * 0.8) * b0 * b0;
-            y = (std::tanh(comp * 0.85) - std::tanh(comp0 * 0.85)) / std::max(0.75, std::tanh(d * 0.75));
+            y = (std::tanh(comp * 0.85) - std::tanh(comp0 * 0.85)) / std::max(0.85, d * 0.72);
             break;
         }
     }
@@ -172,14 +173,19 @@ float SaturationModule::processSample(int channel, float input) noexcept
     const double even = static_cast<double>(evenSmooth_.getCurrentValue());
     const double odd = static_cast<double>(oddSmooth_.getCurrentValue());
 
-    double shaped = 0.0;
+    // Phase-exact parallel dry/wet blend INSIDE the oversampled domain (zero comb-filtering at 8 kHz!).
+    const double effMix = static_cast<double>(active * mix);
+    double mixed = 0.0;
     if (params_.hqMode == HqMode::Hq4x)
     {
         std::array<double, 4> u{};
         oversamplers4x_[ch].upsample(static_cast<double>(safeIn), u);
         for (double& sample : u)
-            sample = shapeSample(params_.model, ch, sample, drive, character, even, odd, true);
-        shaped = oversamplers4x_[ch].downsample(u);
+        {
+            const double wetSample = shapeSample(params_.model, ch, sample, drive, character, even, odd, true);
+            sample = sample + effMix * (wetSample - sample);
+        }
+        mixed = oversamplers4x_[ch].downsample(u);
     }
     else
     {
@@ -187,12 +193,11 @@ float SaturationModule::processSample(int channel, float input) noexcept
         oversamplers_[ch].upsample(static_cast<double>(safeIn), up0, up1);
         const double s0 = shapeSample(params_.model, ch, up0, drive, character, even, odd, false);
         const double s1 = shapeSample(params_.model, ch, up1, drive, character, even, odd, false);
-        shaped = oversamplers_[ch].downsample(s0, s1);
+        const double m0 = up0 + effMix * (s0 - up0);
+        const double m1 = up1 + effMix * (s1 - up1);
+        mixed = oversamplers_[ch].downsample(m0, m1);
     }
-    const double wet = dcBlockers_[ch].process(shaped);
-
-    const double mixed = static_cast<double>(safeIn) + static_cast<double>(mix) * (wet - static_cast<double>(safeIn));
-    const double out = static_cast<double>(safeIn) + static_cast<double>(active) * (mixed - static_cast<double>(safeIn));
+    const double out = dcBlockers_[ch].process(mixed);
     return sanitizeSample(static_cast<float>(out));
 }
 } // namespace cratewarmer::dsp

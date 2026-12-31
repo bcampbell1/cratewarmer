@@ -8,8 +8,9 @@
 namespace cratewarmer::ui
 {
 /**
- * Custom hardware-styled CRT Save Preset dialog matching PresetBrowserOverlay & AboutOverlay.
- * Eliminates the generic OS/JUCE AlertWindow for cohesive hardware styling.
+ * Custom Tactile Minimalist MPC60 II Save Preset dialog.
+ * Matches PresetBrowserOverlay & AboutOverlay with dark slate header,
+ * backlit teal-slate LCD name input, and stone-grey category keys.
  */
 class SavePresetOverlay final : public juce::Component
 {
@@ -31,7 +32,10 @@ private:
 
     juce::Rectangle<float> dialogBounds_;
     juce::TextEditor nameEditor_;
-    juce::StringArray categories_{ "User", "Boom Bap", "Soul", "SP Character", "Tape", "Pitch & Flip", "Butter", "Destroy" };
+    juce::StringArray categories_{
+        "User", "Drums & Breaks", "Samplers", "Soul & Keys", "Bass & 808",
+        "Vocals & Chops", "Tape & Mix Bus", "Pitch & Flip", "Creative FX", "Clean"
+    };
     std::vector<std::unique_ptr<juce::TextButton>> catButtons_;
     juce::String selectedCategory_{ "User" };
 

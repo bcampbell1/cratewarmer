@@ -4,12 +4,124 @@
 
 #include <array>
 #include <functional>
+#include <vector>
 
 namespace cratewarmer::ui
 {
 /**
- * Studio-calibrated dusty sage-phosphor backlit analog VU meter (-20..+3 VU, red clip zone).
- * Calibrated to 0 VU = -18 dBFS by default (click to cycle -18 / -14 / -12 dBFS reference).
+ * Reusable 2- or 3-way Tactile Minimalist MPC60 II segmented radio switch.
+ * Supports light (stone-grey) & dark (charcoal header) variants, optional crimson
+ * active highlight, custom value index mapping (e.g. pre|split|post -> {0,2,1}),
+ * and optional custom vector icon painting per segment (used for st | sub | m).
+ */
+class SegmentedSwitch final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    enum class Style { LightTeal, DarkTeal, DarkCrimson };
+
+    SegmentedSwitch(juce::StringArray labels,
+                    Style style = Style::LightTeal,
+                    std::vector<int> valueMap = {});
+
+    void setSelectedValue(int value, bool notify = false);
+    [[nodiscard]] int getSelectedValue() const noexcept { return selectedValue_; }
+
+    std::function<void(int newValue)> onValueChanged;
+    /** Optional per-segment vector icon painter (drawn to the left of the label). */
+    std::function<void(juce::Graphics&, int segIndex, juce::Rectangle<float> iconBounds, juce::Colour col)> iconPainter;
+
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseMove(const juce::MouseEvent& e) override;
+    void mouseExit(const juce::MouseEvent&) override;
+
+private:
+    int segmentAtX(float x) const noexcept;
+    int valueToSegment(int value) const noexcept;
+
+    juce::StringArray labels_;
+    std::vector<int> valueMap_;
+    Style style_;
+    int selectedValue_ = 0;
+    int hoverSeg_ = -1;
+};
+
+/**
+ * Tactile semitone stepper (`-  +0 st  +`) for Pitch/Tune transposition (-12..+12 st).
+ * Click `-`/`+` for exact +/-1 semitone steps, drag center LCD vertically to sweep,
+ * or double-click center LCD to reset to 0 st.
+ */
+class SemitoneStepper final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    SemitoneStepper();
+
+    void setSemitones(int st);
+    [[nodiscard]] int getSemitones() const noexcept { return semitones_; }
+
+    std::function<void(int newSemitones)> onChanged;
+
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseDoubleClick(const juce::MouseEvent& e) override;
+    void mouseMove(const juce::MouseEvent& e) override;
+    void mouseExit(const juce::MouseEvent&) override;
+
+private:
+    int semitones_ = 0;
+    int dragStartSt_ = 0;
+    float dragStartY_ = 0.0f;
+    bool draggingCenter_ = false;
+    int hoverZone_ = 0; // 0=none, 1=minus, 2=center, 3=plus
+};
+
+/**
+ * Deterministic Seed LCD readout + one-click re-roll button (`[ 1987 ] [ ↻ ]`).
+ * Replaces the misleading continuous knob on Movement's integer seed parameter.
+ */
+class SeedRerollControl final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    SeedRerollControl();
+
+    void setSeed(int seed);
+    [[nodiscard]] int getSeed() const noexcept { return seed_; }
+
+    std::function<void(int newSeed)> onChanged;
+
+    void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseDoubleClick(const juce::MouseEvent& e) override;
+    void mouseMove(const juce::MouseEvent& e) override;
+    void mouseExit(const juce::MouseEvent&) override;
+
+private:
+    juce::Rectangle<float> getLcdRect() const noexcept;
+    juce::Rectangle<float> getRerollRect() const noexcept;
+
+    int seed_ = 1987;
+    int dragStartSeed_ = 1987;
+    float dragStartY_ = 0.0f;
+    bool draggingLcd_ = false;
+    bool hoverReroll_ = false;
+};
+
+/** Context-aware muted hardware spec badge (e.g. `l4003 12-bit compander`, `mf6-50 6-pole filter`). */
+class SpecBadgeDisplay final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    void setText(const juce::String& text);
+    void paint(juce::Graphics& g) override;
+
+private:
+    juce::String text_{ "l4003 12-bit compander" };
+};
+
+/**
+ * Studio-calibrated vintage cream analog VU meter (-20..+3 VU, Akai crimson +3 zone).
+ * Calibrated to 0 VU = -18 dBFS by default (clickable `-18▾` badge cycles -18 / -14 / -12 dBFS).
  */
 class VuMeterComponent final : public juce::Component, public juce::SettableTooltipClient
 {
@@ -32,8 +144,7 @@ private:
 
 /**
  * Dual vertical stereo RMS + Peak + Peak-Hold LED bar meter with top clip latch.
- * Solid bright inner bars = RMS loudness; translucent upper extension = Peak;
- * crisp tick = Peak Hold (click to reset peak hold & clip indicator).
+ * Teal -> Amber -> Akai Crimson segments with crisp ivory peak-hold tick.
  */
 class LedBarMeterComponent final : public juce::Component, public juce::SettableTooltipClient
 {
@@ -59,9 +170,8 @@ private:
 };
 
 /**
- * Dusty phosphor green CRT digital output telemetry bar showing live
+ * Backlit MPC60 II teal-slate digital output telemetry bar showing live
  * pk (hold), rms loudness, crest factor (punch), and auto / soft ceil status.
- * Click to reset peak-hold and clip latch.
  */
 class OutputTelemetryDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
@@ -90,7 +200,7 @@ private:
     bool clipLatched_ = false;
 };
 
-/** Backlit dusty phosphor green Dynamics Gain Reduction (GR) arc meter (0..20 dB). */
+/** Sleek horizontal backlit MPC60 II teal/crimson Gain Reduction (GR) meter (20 .. 0 dB). */
 class GrArcMeterComponent final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -99,10 +209,12 @@ public:
 
 private:
     float grDb_ = 0.0f;
+    float grPeak_ = 0.0f;
+    int peakHoldFrames_ = 0;
     bool enabled_ = false;
 };
 
-/** Twin brushed-metal spinning tape reels + magnetic ribbon & head glow for tape module. */
+/** Twin backlit teal-slate spinning tape reels + magnetic ribbon & crimson head glow. */
 class TapeReelDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -117,7 +229,7 @@ private:
     bool enabled_ = false;
 };
 
-/** Dusty phosphor green dot-matrix CRT showing real live post-sampler waveform. */
+/** Backlit MPC60 II teal-slate LCD showing active sampler engine, spec badge & live waveform. */
 class SamplerLcdDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -138,7 +250,7 @@ private:
     std::array<float, 256> wave_{};
 };
 
-/** Glass vacuum-tube bay with audio-reactive phosphor filament breathing. */
+/** Backlit teal-slate glass vacuum-tube bay with crimson & amber audio-reactive filaments. */
 class TubeGlowDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -153,7 +265,7 @@ private:
 };
 
 /**
- * Interactive phosphor CRT EQ curve with live 24-band post-EQ spectrum overlay.
+ * Interactive MPC60 II teal-slate EQ curve with live 24-band post-EQ spectrum overlay.
  * Dragging the low / mid / high nodes updates the plugin parameters live!
  */
 class EqCurveDisplay final : public juce::Component, public juce::SettableTooltipClient
@@ -186,7 +298,7 @@ private:
     std::array<float, kNumSpecBins> specBins_{};
 };
 
-/** Live animated phosphor CRT oscilloscope wave + dust sparkle glints for movement module. */
+/** Live animated MPC60 II teal-slate oscilloscope wave + dust sparkle glints for movement module. */
 class MovementWaveDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
@@ -204,10 +316,8 @@ private:
 };
 
 /**
- * Live phosphor CRT readout for the pre-chain Vintage Pitch & Tune rack strip:
- * - Shows estimated musical key ("est: c min") via live 12-bin chroma detection
- * - Shows semitones / cents / formant in Grain & Clean modes
- * - Shows live note snap ("a4 -> a4") + horizontal tuning cents meter in Auto-Tune mode
+ * Live backlit MPC60 II teal-slate readout for the pre-chain Pitch & Tune strip:
+ * - Estimated musical key ("est: f min"), semitones/cents/formant, and Auto-Tune cents needle.
  */
 class PitchTunerDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
