@@ -81,6 +81,7 @@ set(CRATEWARMER_PLUGIN_SOURCES
     src/ui/HardwareDisplays.cpp
     src/ui/AboutOverlay.cpp
     src/ui/PresetBrowserOverlay.cpp
+    src/ui/SavePresetOverlay.cpp
     src/ui/PluginEditor.cpp
 )
 

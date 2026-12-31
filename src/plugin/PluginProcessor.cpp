@@ -46,7 +46,7 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)
                          .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)),
-      apvts_(*this, nullptr, "CRATEWARMER_STATE", createParameterLayout()),
+      apvts_(*this, &undoManager_, "CRATEWARMER_STATE", createParameterLayout()),
       presetManager_(apvts_)
 {
     inputGainParam_ = apvts_.getRawParameterValue(params::kInputGainDb);

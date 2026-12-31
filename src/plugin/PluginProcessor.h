@@ -47,6 +47,7 @@ public:
 
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts_; }
     const juce::AudioProcessorValueTreeState& getAPVTS() const noexcept { return apvts_; }
+    juce::UndoManager& getUndoManager() noexcept { return undoManager_; }
     PresetManager& getPresetManager() noexcept { return presetManager_; }
 
     // A/B state comparison slots
@@ -80,6 +81,7 @@ private:
     void syncEngineParams() noexcept;
     [[nodiscard]] float loadParam(const std::atomic<float>* p, float fallback) const noexcept;
 
+    juce::UndoManager undoManager_;
     juce::AudioProcessorValueTreeState apvts_;
 
     // Global

@@ -413,13 +413,13 @@ TEST_CASE("Sampler 45 rpm resample, Movement noise flavors, and Master mono/bass
     }
 }
 
-TEST_CASE("All 12 rebuilt factory presets load cleanly and process finite audio", "[integration][presets]")
+TEST_CASE("All 36 rebuilt factory presets load cleanly and process finite audio", "[integration][presets]")
 {
     cratewarmer::CratewarmerAudioProcessor processor;
     processor.prepareToPlay(48000.0, 256);
 
     const int numPrograms = processor.getNumPrograms();
-    REQUIRE(numPrograms >= 12);
+    REQUIRE(numPrograms >= 36);
 
     for (int i = 0; i < numPrograms; ++i)
     {

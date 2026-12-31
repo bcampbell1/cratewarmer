@@ -202,4 +202,38 @@ private:
     float sparkle_ = 0.0f;
     bool enabled_ = false;
 };
+
+/**
+ * Live phosphor CRT readout for the pre-chain Vintage Pitch & Tune rack strip:
+ * - Shows estimated musical key ("est: c min") via live 12-bin chroma detection
+ * - Shows semitones / cents / formant in Grain & Clean modes
+ * - Shows live note snap ("a4 -> a4") + horizontal tuning cents meter in Auto-Tune mode
+ */
+class PitchTunerDisplay final : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    void setState(bool enabled,
+                  int modeIdx,
+                  float semi,
+                  float cents,
+                  float formant,
+                  int detectedKey,
+                  bool detectedMinor,
+                  int tuneInMidi,
+                  int tuneOutMidi,
+                  float tuneCentsErr);
+    void paint(juce::Graphics& g) override;
+
+private:
+    bool enabled_ = false;
+    int modeIdx_ = 0;
+    float semi_ = 0.0f;
+    float cents_ = 0.0f;
+    float formant_ = 0.0f;
+    int detectedKey_ = -1;
+    bool detectedMinor_ = true;
+    int tuneInMidi_ = -1;
+    int tuneOutMidi_ = -1;
+    float tuneCentsErr_ = 0.0f;
+};
 } // namespace cratewarmer::ui

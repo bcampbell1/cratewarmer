@@ -5,37 +5,42 @@ Cross-platform audio effect plugin (macOS VST3 / AUv2 / Standalone, Windows VST3
 - **Formats:** VST3 (macOS / Windows / Linux), AUv2 (macOS), LV2 (Linux), Standalone
 - **macOS Architecture:** Universal Binary (`arm64;x86_64` — native Apple Silicon, Rosetta, and Intel Macs, macOS 13.0+)
 - **Windows / Linux Architecture:** 64-bit (`x64`)
-- **Latency:** 0 samples
+- **Latency:** 0 samples when Pitch & Movement pitch-mod are off; exact phase-aligned PDC reported automatically when Pitch or Movement wow/flutter/drift are active
 
 ## Features
 
+### Pre-Chain Vintage Pitch & Tune Section (0% CPU & 0 Latency When OFF)
+- **Live CRT Key Detector** — 4x-decimated chroma estimator displaying real-time musical key estimates (`est: c min`)
+- **Grain Mode** — Classic vintage hardware-sampler granular pitch shifter (`±12 st`, `±50 cents` vinyl fine tuning, formant tilt)
+- **Clean Mode** — 1024-pt STFT phase vocoder with true spectral-envelope formant preservation and independent formant shifting (chipmunk soul to chopped-and-screwed)
+- **Mono Auto-Tune Mode** — YIN pitch detector with sub-cent parabolic interpolation snapping vocals, vocal chops, and 808s to selectable **Key** + **Scale** (`Chromatic`, `Major`, `Minor`, `Minor Pentatonic`) with adjustable **Retune Speed** (`4–95 ms`) and live horizontal CRT cents needle
+
 ### 6 Processing Modules (All OFF by Default)
-1. **Tape** — Studio, Vintage, and Saturated tape personalities at 7.5 / 15 / 30 ips with bias, drive, head-bump emphasis, harmonics, compression, and parallel mix.
-2. **Sampler** — Three vintage sampler models with configurable bit depth, sample rate, reconstruction filtering, aliasing, quantization style, and **45 RPM pitch-down `resmpl`** clock-foldover artifact (with live post-sampler waveform CRT):
-   - **E-mu SP-1200** (`26,040 Hz` 12-bit linear, ZOH aliasing, selectable Out 1–2 `SSM2044`-inspired dynamic 4-pole filter, Out 3–6 static LPF, or raw Out 7–8)
+1. **Tape** — Studio, Vintage, and Saturated tape personalities at 7.5 / 15 / 30 ips with open high-end balance, bias, drive, head-bump emphasis, harmonics, compression, and parallel mix.
+2. **Sampler** — Three vintage sampler models with configurable bit depth, sample rate, one-click native **`snap`** button, reconstruction filtering, aliasing, quantization style, and **45→33 RPM pitch-down `resmpl`** clock-foldover artifact (with live post-sampler waveform CRT & semitone cue):
+   - **E-mu SP-1200** (`26,040 Hz` 12-bit linear, ZOH aliasing, studio-level calibrated Out 1–2 `SSM2044`-inspired dynamic 4-pole filter, Out 3–6 static LPF, or raw Out 7–8)
    - **Akai MPC60** (`40 kHz` 12-bit non-linear companding model, `L4003` pre/de-emphasis stage)
    - **Akai S950** (variable `7.5–48 kHz` 12-bit linear, 6th-order Butterworth `MF6-50` reconstruction filter)
    > *Hardware modeling note: Public primary documentation does not include the exact Akai MPC60 factory companding ROM table or every SP-1200 static output R/C cutoff value; those stages use documented, tunable approximations rather than claiming bit-identical hardware ROM clones.*
-3. **Saturation** — Tube, Transformer, Transistor, and Console models with independent even/odd harmonic shaping and mix.
-4. **Tone** — Pre / Post / Split 3-band EQ (with draggable CRT nodes + live 24-band phosphor spectrum analyzer), HPF/LPF, low emphasis, and high-frequency softening.
-5. **Dynamics** — Compressor with attack, release, density, parallel mix, and gain-reduction metering (0–20 dB).
-6. **Movement** — Mono-tight wow, flutter, drift, selectable vintage noise textures (**tape hiss**, **vinyl crackle**, **crate dust**, **amp hum**) with signal-following auto-ducking, clock instability jitter (linked to Sampler), width, and deterministic seed.
+3. **Saturation** — Tube, Transformer, Transistor, and Console models (`2x` standard, upgrades to `4x` in `hq 4x`) with independent even/odd harmonic shaping and mix.
+4. **Tone** — Pre / Post / Split 3-band EQ with **sweepable mid frequency** (`200 Hz – 4.5 kHz`, draggable horizontally & vertically on the live 24-band CRT spectrum), HPF, **resonant LPF (`200 Hz – 20 kHz` + `Q` resonance)**, low emphasis, and high-frequency softening.
+5. **Dynamics** — Compressor with independent threshold (`comp`), selectable **ratio (`2:1`, `4:1`, `8:1`, `smash`)**, selectable **sidechain HPF (`off`, `90 Hz`, `180 Hz`)**, **external sidechain bus** input (`ext`), attack, release, density (oversampled in `hq`), parallel mix, and gain-reduction metering (0–20 dB).
+6. **Movement** — Phase-aligned, mono-tight wow, flutter, drift (clean parallel dry/wet alignment + host PDC), selectable vintage noise textures (**tape hiss**, **vinyl crackle**, **crate dust**, **amp hum**) with signal-following auto-ducking, clock instability jitter (linked to Sampler), width, and deterministic seed.
 
 ### Always-Active Post-Chain Global Strip
 Runs after the 6 modules even when every module is turned `OFF`:
-- **TEXTURE** (`WARM` ↔ `GRIT`), **WARMTH**, **CRUNCH**, **WEIGHT** (~68 Hz bump), **TONE** (dark ↔ bright tilt), and global **MIX**
-- **4 Independent, Stackable Zero-Latency Creative FX** (grid-locked for sample chopping, mono-linked — blend any or all simultaneously):
-  - **GHOST** — Crossfaded micro-reverse swells blended underneath the live audio
-  - **RING** — Warm sine ring-modulator (dusty AM throb to hollow bells)
-  - **WARP** — 4-stage liquid allpass phase disperser + smooth sinusoidal wavefolder
+- **TEXTURE** (`WARM` ↔ `GRIT`), **WARMTH**, **CRUNCH**, **WEIGHT** (~68 Hz bump), **TONE** (dark ↔ bright tilt), and phase-aligned global **MIX**
+- **4 Independent, Stackable Creative FX** with **DAW Host Tempo Sync** (`free`, `1/16`, `1/8`, `1/8d`, `1/4`) and selectable **`hq 1x / 2x / 4x`** anti-aliased oversampling:
+  - **GHOST** — Crossfaded micro-reverse swells (free or synced to host BPM)
+  - **RING** — Warm sine ring-modulator with musical Hz + note readout (e.g., `440 hz (a4)`)
+  - **WARP** — 4-stage liquid allpass phase disperser + smooth sinusoidal wavefolder (tempo-syncable LFO)
   - **SUB** — Continuous `-1` octave dark vinyl sub-ghost
 
 ### Workflow & Interface
-- Dusty phosphor green matte gunmetal hardware UI with all-lowercase Menlo monospace typography (`CRATEWARMER` brand mark uppercase) and 3D milk crate icon
-- **Top-to-bottom drag-to-reorder layout** — grab any of the 6 module bay headers left/right to reorder the live signal chain directly (no redundant routing bar), feeding straight down into the always-active **master / post-chain** stage
-- Starts clean on **`init - clean`** with a one-click **`reset`** button
-- Full **Preset Browser** overlay with categories, live search, and 12 built-in gain-staged presets (plus user preset save/duplicate/delete), plus hardware CRT **About** window
-- **A / B** comparison slots (preserving custom drag-and-drop module order per slot)
+- Dusty phosphor green matte gunmetal hardware UI with cached chassis rendering, all-lowercase Menlo monospace typography (`CRATEWARMER` brand mark uppercase), and 3D milk crate icon
+- **Top-to-bottom drag-to-reorder layout** — Pre-chain **pitch / tune** 1U CRT rack -> 6 draggable module bays -> always-active **master / post-chain** & metering deck
+- **Undo / Redo** history (`Cmd+Z` / `Cmd+Shift+Z`), **`hq 1x / 2x / 4x`** oversampling toggle, **`reset`** to `init - clean`, and **A / B** comparison slots
+- Full CRT **Preset Browser** overlay (36 built-in presets across 9 categories + live search), custom CRT **Save Preset** dialog, and hardware CRT **About** window
 - Hover **helper tooltips** on every control; drag for live numeric value popups; double-click to reset; Shift-drag for fine control
 - Studio-calibrated dual analog VU meters (`0 vu = -18 dbfs`, click to cycle `-18 / -14 / -12 db`), **RMS + Peak + Peak-Hold** stereo LED meter with `clip` latch, live CRT output telemetry (`pk`, `rms`, `crest`, `auto`), **`auto gain`**, **`soft clip`**, **`stereo / bass mono / mono`** master mode, Input/Output trim, and UI scale toggle (`85%` / `100%` / `115%`)
 

@@ -604,11 +604,12 @@ void SamplerLcdDisplay::paint(juce::Graphics& g)
                static_cast<int>(b.getWidth() * 0.55f), 15,
                juce::Justification::centredLeft, false);
 
-    // Compact live spec badge on top-right (e.g. "12b 26k" or "45rpm")
-    g.setColour(col.withAlpha(enabled_ ? 0.78f : 0.30f));
-    g.setFont(makeRetroFont(7.8f, true));
-    const juce::String badge = (resample_ > 0.08f)
-                             ? (juce::String(static_cast<int>(std::lround(bits_))) + "b -45")
+    // Compact live spec badge on top-right: shows authentic 45->33 rpm semitone cue when resampling!
+    g.setColour(col.withAlpha(enabled_ ? 0.82f : 0.30f));
+    g.setFont(makeRetroFont(7.6f, true));
+    const float resSt = -resample_ * 12.0f;
+    const juce::String badge = (resample_ > 0.05f)
+                             ? (juce::String(static_cast<int>(std::lround(bits_))) + "b " + juce::String(resSt, 1) + "st")
                              : (juce::String(static_cast<int>(std::lround(bits_))) + "b " + juce::String(rateKhz_, 0) + "k");
     g.drawText(badge,
                static_cast<int>(b.getCentreX()), static_cast<int>(b.getY()) + 4,
@@ -967,5 +968,112 @@ void MovementWaveDisplay::paint(juce::Graphics& g)
     drawCrtVignette(g, b, 4.0f);
     g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
     g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
+}
+
+// ============================================================================
+// PitchTunerDisplay (Live CRT Key Detector + Auto-Tune Cents Needle)
+// ============================================================================
+void PitchTunerDisplay::setState(bool enabled,
+                                 int modeIdx,
+                                 float semi,
+                                 float cents,
+                                 float formant,
+                                 int detectedKey,
+                                 bool detectedMinor,
+                                 int tuneInMidi,
+                                 int tuneOutMidi,
+                                 float tuneCentsErr)
+{
+    enabled_ = enabled;
+    modeIdx_ = modeIdx;
+    semi_ = semi;
+    cents_ = cents;
+    formant_ = formant;
+    detectedKey_ = detectedKey;
+    detectedMinor_ = detectedMinor;
+    tuneInMidi_ = tuneInMidi;
+    tuneOutMidi_ = tuneOutMidi;
+    tuneCentsErr_ += (tuneCentsErr - tuneCentsErr_) * 0.35f;
+    repaint();
+}
+
+void PitchTunerDisplay::paint(juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat().reduced(0.5f);
+    g.setColour(enabled_ ? Palette::kLcdBg : juce::Colour(0xff0e110f));
+    g.fillRoundedRectangle(b, 3.5f);
+
+    static constexpr const char* kKeys[12] = { "c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b" };
+    auto formatMidi = [](int midi) -> juce::String {
+        if (midi < 12 || midi > 108)
+            return "--";
+        const int pc = ((midi % 12) + 12) % 12;
+        const int oct = (midi / 12) - 1;
+        return juce::String(kKeys[pc]) + juce::String(oct);
+    };
+
+    const auto col = enabled_ ? Palette::kPhosphorBright : Palette::kPhosphorDim.withAlpha(0.45f);
+    const auto dimCol = enabled_ ? Palette::kIvoryMuted : Palette::kIvoryDim.withAlpha(0.45f);
+    const int x = static_cast<int>(b.getX()) + 7;
+    const int w = static_cast<int>(b.getWidth()) - 14;
+    const int y0 = static_cast<int>(b.getY()) + 3;
+
+    g.setFont(makeRetroFont(8.4f, true));
+
+    // Top line: Live key estimate on left, mode/pitch summary on right
+    juce::String keyTxt = "est: --";
+    if (enabled_ && detectedKey_ >= 0 && detectedKey_ < 12)
+        keyTxt = "est: " + juce::String(kKeys[detectedKey_]) + (detectedMinor_ ? " min" : " maj");
+
+    g.setColour(col);
+    g.drawText(keyTxt, x, y0, w / 2 + 8, 13, juce::Justification::centredLeft, false);
+
+    if (modeIdx_ == 2)
+    {
+        const juce::String snapTxt = (enabled_ && tuneInMidi_ >= 0)
+            ? (formatMidi(tuneInMidi_) + " -> " + formatMidi(tuneOutMidi_))
+            : "snap: --";
+        g.setColour(enabled_ && tuneInMidi_ >= 0 ? Palette::kPhosphor : dimCol);
+        g.drawText(snapTxt, x + w / 2 - 4, y0, w / 2 + 4, 13, juce::Justification::centredRight, false);
+
+        // Bottom horizontal phosphor tuning needle (-50c .. 0 .. +50c)
+        const float meterY = b.getBottom() - 9.0f;
+        const float meterX0 = b.getX() + 10.0f;
+        const float meterX1 = b.getRight() - 10.0f;
+        const float midX = 0.5f * (meterX0 + meterX1);
+        g.setColour(Palette::kPhosphorDim.withAlpha(enabled_ ? 0.55f : 0.2f));
+        g.drawHorizontalLine(static_cast<int>(meterY), meterX0, meterX1);
+        g.drawVerticalLine(static_cast<int>(midX), meterY - 4.0f, meterY + 4.0f);
+
+        if (enabled_ && tuneInMidi_ >= 0)
+        {
+            const float normErr = juce::jlimit(-1.0f, 1.0f, tuneCentsErr_ / 50.0f);
+            const float nx = midX + normErr * (0.5f * (meterX1 - meterX0));
+            const bool locked = std::abs(tuneCentsErr_) < 8.0f;
+            g.setColour(locked ? Palette::kPhosphorBright : Palette::kLedAmber);
+            g.fillEllipse(nx - 3.0f, meterY - 3.0f, 6.0f, 6.0f);
+        }
+    }
+    else
+    {
+        const int st = static_cast<int>(std::lround(semi_));
+        const int ct = static_cast<int>(std::lround(cents_));
+        const juce::String shiftTxt = (st > 0 ? "+" : "") + juce::String(st) + "st "
+                                    + (ct >= 0 ? "+" : "") + juce::String(ct) + "c";
+        g.setColour(dimCol);
+        g.drawText(shiftTxt, x + w / 2 - 8, y0, w / 2 + 8, 13, juce::Justification::centredRight, false);
+
+        const juce::String fmtTxt = "formant " + juce::String(formant_ > 0.05f ? "+" : "") + juce::String(formant_, 1) + " st";
+        const juce::String modeTxt = (modeIdx_ == 0) ? "vintage grain" : "spectral clean";
+        g.setFont(makeRetroFont(7.8f, true));
+        g.setColour(dimCol);
+        g.drawText(modeTxt, x, y0 + 16, w / 2 + 8, 12, juce::Justification::centredLeft, false);
+        g.drawText(fmtTxt, x + w / 2 - 4, y0 + 16, w / 2 + 4, 12, juce::Justification::centredRight, false);
+    }
+
+    drawCrtScanlines(g, b);
+    drawCrtVignette(g, b, 3.5f);
+    g.setColour(enabled_ ? Palette::kPhosphorDim.withAlpha(0.85f) : juce::Colour(0xff262c28));
+    g.drawRoundedRectangle(b, 3.5f, 0.9f);
 }
 } // namespace cratewarmer::ui

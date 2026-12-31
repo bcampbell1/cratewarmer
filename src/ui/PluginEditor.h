@@ -5,6 +5,7 @@
 #include "ui/CratewarmerLookAndFeel.h"
 #include "ui/HardwareDisplays.h"
 #include "ui/PresetBrowserOverlay.h"
+#include "ui/SavePresetOverlay.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -21,10 +22,10 @@ class CratewarmerAudioProcessor;
  * Dusty phosphor green 1988 drum-sampler UI for CRATEWARMER (by Crates).
  * - Always uppercase "CRATEWARMER" + 3D angled milk crate logo, NO tagline.
  * - All-lowercase Menlo monospace typography across controls, meters, and overlays.
- * - Clean 2-tier signal flow (no redundant middle bar):
- *     6 draggable module bays (left -> right) -> master / post-chain & metering deck.
- * - Audio-reactive CRT visuals (live post-sampler waveform, live Tone EQ spectrum,
- *   breathing vacuum tubes, magnetic tape ribbon, vinyl dust glints, calibrated VU meters).
+ * - Clean top-to-bottom signal flow:
+ *     Pre-chain Pitch & Tune 1U CRT rack -> 6 draggable module bays (left -> right)
+ *     -> Master / post-chain & studio metering deck.
+ * - Static background caching for silky-smooth 30 Hz audio-reactive CRT visuals.
  */
 class CratewarmerAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                              private juce::Timer
@@ -41,6 +42,7 @@ public:
     void mouseDown(const juce::MouseEvent& e) override;
     void mouseDrag(const juce::MouseEvent& e) override;
     void mouseUp(const juce::MouseEvent& e) override;
+    bool keyPressed(const juce::KeyPress& key) override;
 
 private:
     struct MiniKnob
@@ -67,20 +69,25 @@ private:
     PowerLed makePowerLed(const char* paramId);
     void placeKnob(MiniKnob& k, int x, int y, int w, int h);
     void layoutModuleBays();
+    void rebuildCachedBackground();
     [[nodiscard]] int hitTestModuleHeaderSlot(juce::Point<float> pos) const noexcept;
     void updatePresetLabel();
     void updateStereoModeButton();
     void updateHqButton();
     void updateFxSyncButton();
     void updateDynScHpfButton();
+    void updateUndoRedoButtons();
+    void snapSamplerToNativeSpec();
     void cycleVuCalibration();
     void togglePresetBrowser(bool show);
     void toggleAboutOverlay(bool show);
+    void toggleSaveOverlay(bool show);
     void timerCallback() override;
 
     CratewarmerAudioProcessor& processor_;
     ui::CratewarmerLookAndFeel lookAndFeel_;
     juce::Image steelTexture_;
+    juce::Image cachedBg_;
 
     // Top bar
     juce::TextButton prevPresetBtn_{ "<" };
@@ -89,6 +96,8 @@ private:
     juce::TextButton savePresetBtn_{ "save" };
     juce::TextButton dupPresetBtn_{ "dup" };
     juce::TextButton resetBtn_{ "reset" };
+    juce::TextButton undoBtn_{ "undo" };
+    juce::TextButton redoBtn_{ "redo" };
     juce::TextButton slotABtn_{ "a" };
     juce::TextButton slotBBtn_{ "b" };
     juce::TextButton copySlotBtn_{ "a>b" };
@@ -98,6 +107,15 @@ private:
     juce::ToggleButton bypassBtn_{ "bypass" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt_;
     int scaleMode_ = 1; // 0=85%, 1=100%, 2=115%
+
+    // Pre-chain Vintage Pitch & Tune 1U CRT rack strip
+    PowerLed pitchLed_;
+    bool pitchEnabledState_ = false;
+    ui::PitchTunerDisplay pitchTunerDisplay_;
+    ComboItem pitchModeCombo_;
+    ComboItem pitchKeyCombo_;
+    ComboItem pitchScaleCombo_;
+    std::vector<std::unique_ptr<MiniKnob>> pitchKnobs_; // [0]=semi, [1]=cents, [2]=formant, [3]=retune
 
     // Master / post-chain global strip (bottom deck):
     // [0] texture, [1..5] warmth, crunch, weight, tone, mix, [6..9] ghost, ring, warp, sub
@@ -137,6 +155,7 @@ private:
     ComboItem tapePersCombo_;
     ComboItem tapeSpeedCombo_;
     ComboItem samplerModelCombo_;
+    juce::TextButton samplerSnapBtn_{ "snap" };
     ComboItem samplerQuantCombo_;
     ComboItem spOutCombo_;
     ComboItem satModelCombo_;
@@ -153,14 +172,16 @@ private:
     std::array<float, dsp::CratewarmerEngine::kScopeSize> samplerWaveScratch_{};
     std::array<float, dsp::CratewarmerEngine::kSpecSize> toneSpecScratch_{};
 
-    // Full Preset Browser & About overlays
+    // Full CRT Overlays (Preset Browser, Save Preset, About)
     std::unique_ptr<ui::PresetBrowserOverlay> presetOverlay_;
+    std::unique_ptr<ui::SavePresetOverlay> saveOverlay_;
     std::unique_ptr<ui::AboutOverlay> aboutOverlay_;
 
     // Hover helper text window (parented inside the editor for clean DAW compatibility)
     juce::TooltipWindow tooltipWindow_{ this, 380 };
 
     // Cached panel geometry
+    juce::Rectangle<float> pitchStripBounds_;
     std::array<juce::Rectangle<float>, 6> slotBounds_{};   // indexed by visual slot 0..5
     std::array<juce::Rectangle<float>, 6> moduleBounds_{}; // indexed by module id 0..5
     juce::Rectangle<float> masterDeckBounds_;

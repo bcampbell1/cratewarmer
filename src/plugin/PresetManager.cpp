@@ -175,11 +175,280 @@ void PresetManager::buildFactoryPresets()
           { kMovEnabled, 1 }, { kMovWow, 0.32f }, { kMovFlutter, 0.28f }, { kMovNoise, 0.22f }, { kMovClockInstab, 0.42f }, { kMovWidth, 0.45f },
           { kMacroTexture, 0.88f }, { kMacroCrunch, 0.45f }, { kMacroGhost, 0.48f }, { kMacroWarp, 0.18f } }
     });
+
+    // 12. 90s Drum Bus Glue
+    presets_.push_back({
+        "90s Drum Bus Glue", "Boom Bap",
+        "4:1 punch with 90 Hz SC HPF | Transformer body | crisp Studio 15 ips tape",
+        true, {},
+        { { kRouting, 3 }, { kHqMode, 1 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.26f }, { kTapeLowEmph, 0.32f }, { kTapeHighEmph, 0.56f }, { kTapeMix, 0.60f },
+          { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.30f }, { kSatEven, 0.28f }, { kSatOdd, 0.40f }, { kSatMix, 0.45f },
+          { kDynEnabled, 1 }, { kDynComp, 0.44f }, { kDynRatio, 1 }, { kDynScHpf, 1 }, { kDynAttackMs, 16.0f }, { kDynReleaseMs, 95.0f }, { kDynDensity, 0.40f }, { kDynMix, 0.72f },
+          { kMacroWeight, 0.20f } }
+    });
+
+    // 13. Parallel Drum Smash
+    presets_.push_back({
+        "Parallel Drum Smash", "Boom Bap",
+        "14:1 all-buttons smash blended 42% parallel | Transistor edge | open top end",
+        true, {},
+        { { kRouting, 3 }, { kHqMode, 1 },
+          { kSatEnabled, 1 }, { kSatModel, 2 }, { kSatDrive, 0.42f }, { kSatOdd, 0.62f }, { kSatMix, 0.45f },
+          { kDynEnabled, 1 }, { kDynComp, 0.72f }, { kDynRatio, 3 }, { kDynScHpf, 2 }, { kDynAttackMs, 4.0f }, { kDynReleaseMs, 68.0f }, { kDynDensity, 0.65f }, { kDynMix, 0.42f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLowDb, 1.5f }, { kToneHighDb, 1.2f } }
+    });
+
+    // 14. Filter Bass Isolation
+    presets_.push_back({
+        "Filter Bass Isolation", "Boom Bap",
+        "Classic MPC/S950 resonant LPF bass flip | Bass Mono <140 Hz | Transformer weight",
+        true, {},
+        { { kRouting, 1 }, { kStereoMode, 1 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 2 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 16000.0f }, { kSamplerRecon, 0.85f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLpfHz, 340.0f }, { kToneLpfRes, 0.62f }, { kToneLowDb, 3.0f }, { kToneLowEmph, 0.45f },
+          { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.40f }, { kSatMix, 0.60f },
+          { kMacroWeight, 0.35f } }
+    });
+
+    // 15. 45 RPM SP-1200 Crunch
+    presets_.push_back({
+        "45 RPM SP Crunch", "SP Character",
+        "Pitched-down 45->33 clock foldover | Out 1-2 SSM2044 snap | crispy drums",
+        true, {},
+        { { kRouting, 1 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 26040.0f },
+          { kSamplerRecon, 0.55f }, { kSamplerAlias, 0.64f }, { kSamplerResample, 0.44f }, { kSp1200OutMode, 0 },
+          { kDynEnabled, 1 }, { kDynComp, 0.38f }, { kDynRatio, 1 }, { kDynAttackMs, 14.0f }, { kDynReleaseMs, 90.0f }, { kDynMix, 0.70f },
+          { kMacroCrunch, 0.14f } }
+    });
+
+    // 16. SP-1200 Snare Crack
+    presets_.push_back({
+        "SP-1200 Snare Crack", "SP Character",
+        "Out 3-6 punch | 2.4 kHz sweepable mid bite | fast 8:1 transient snap",
+        true, {},
+        { { kRouting, 1 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 11.5f }, { kSamplerRateHz, 26040.0f },
+          { kSamplerRecon, 0.45f }, { kSamplerAlias, 0.60f }, { kSp1200OutMode, 1 },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 110.0f }, { kToneMidDb, 2.8f }, { kToneMidHz, 2400.0f }, { kToneHighDb, 1.0f },
+          { kDynEnabled, 1 }, { kDynComp, 0.40f }, { kDynRatio, 2 }, { kDynAttackMs, 22.0f }, { kDynReleaseMs, 75.0f }, { kDynMix, 0.75f } }
+    });
+
+    // 17. MPC60 Golden Era Chops
+    presets_.push_back({
+        "MPC60 Golden Chops", "Soul",
+        "40 kHz companded sheen | subtle vinyl crackle | open Studio Tape air",
+        true, {},
+        { { kRouting, 1 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 1 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 40000.0f },
+          { kSamplerRecon, 0.80f }, { kSamplerAlias, 0.24f },
+          { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.24f }, { kTapeHighEmph, 0.56f }, { kTapeMix, 0.55f },
+          { kMovEnabled, 1 }, { kMovWow, 0.12f }, { kMovFlutter, 0.06f }, { kMovNoise, 0.14f }, { kMovNoiseFlavor, 1 } }
+    });
+
+    // 18. Rhodes Satin Bloom
+    presets_.push_back({
+        "Rhodes Satin Bloom", "Soul",
+        "Lush Tube even harmonics | gentle 320 Hz mud dip | subtle stereo shimmer",
+        true, {},
+        { { kRouting, 2 }, { kHqMode, 1 },
+          { kSatEnabled, 1 }, { kSatModel, 0 }, { kSatDrive, 0.28f }, { kSatEven, 0.65f }, { kSatOdd, 0.12f }, { kSatMix, 0.55f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneMidDb, -2.0f }, { kToneMidHz, 320.0f }, { kToneHighDb, 1.4f },
+          { kMovEnabled, 1 }, { kMovWow, 0.14f }, { kMovDrift, 0.16f }, { kMovWidth, 0.62f },
+          { kMacroWarmth, 0.26f } }
+    });
+
+    // 19. Tempo Ghost Swells (1/8)
+    presets_.push_back({
+        "Tempo Ghost 1/8", "Soul",
+        "DAW-synced 1/8 reverse ghost swells | airy Vintage Tape | silky Tube glow",
+        true, {},
+        { { kRouting, 0 }, { kFxSync, 2 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.24f }, { kTapeMix, 0.55f },
+          { kSatEnabled, 1 }, { kSatModel, 0 }, { kSatDrive, 0.18f }, { kSatEven, 0.48f }, { kSatMix, 0.40f },
+          { kMacroGhost, 0.46f }, { kMacroWarmth, 0.18f } }
+    });
+
+    // 20. Dotted Ghost Dream (1/8d)
+    presets_.push_back({
+        "Dotted Ghost 1/8d", "Soul",
+        "Hypnotic dotted-eighth reverse pocket + gentle Warp movement | wide keys & guitar",
+        true, {},
+        { { kRouting, 5 }, { kFxSync, 3 }, { kHqMode, 1 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 2 }, { kTapeDrive, 0.18f }, { kTapeMix, 0.50f },
+          { kMovEnabled, 1 }, { kMovWow, 0.18f }, { kMovDrift, 0.15f }, { kMovWidth, 0.64f },
+          { kMacroGhost, 0.52f }, { kMacroWarp, 0.22f } }
+    });
+
+    // 21. Chipmunk Soul (+5 st)
+    presets_.push_back({
+        "Chipmunk Soul +5", "Pitch & Flip",
+        "Classic +5 st spectral vocal chop flip with lifted formant + MPC60 grit",
+        true, {},
+        { { kRouting, 1 },
+          { kPitchEnabled, 1 }, { kPitchMode, 1 }, { kPitchSemitones, 5.0f }, { kPitchFormant, 4.5f },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 1 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 34000.0f }, { kSamplerRecon, 0.72f },
+          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.28f }, { kTapeMix, 0.60f },
+          { kMacroWarmth, 0.20f } }
+    });
+
+    // 22. Chopped & Screwed (-4 st)
+    presets_.push_back({
+        "Chopped & Screwed", "Pitch & Flip",
+        "Deep -4 st vintage grain flip | dark formant | slow 7.5 ips tape & vinyl dust",
+        true, {},
+        { { kRouting, 0 },
+          { kPitchEnabled, 1 }, { kPitchMode, 0 }, { kPitchSemitones, -4.0f }, { kPitchFormant, -3.5f },
+          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.38f }, { kTapeLowEmph, 0.50f }, { kTapeMix, 0.78f },
+          { kMovEnabled, 1 }, { kMovWow, 0.22f }, { kMovDrift, 0.20f }, { kMovNoise, 0.18f }, { kMovNoiseFlavor, 2 },
+          { kMacroWeight, 0.28f } }
+    });
+
+    // 23. Clean Key Flip (-3 st)
+    presets_.push_back({
+        "Clean Key Flip -3", "Pitch & Flip",
+        "Natural formant-preserving -3 st spectral transpose for full jazz/soul loops",
+        true, {},
+        { { kRouting, 5 }, { kHqMode, 1 },
+          { kPitchEnabled, 1 }, { kPitchMode, 1 }, { kPitchSemitones, -3.0f }, { kPitchFormant, 0.0f },
+          { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 2 }, { kTapeDrive, 0.16f }, { kTapeMix, 0.45f } }
+    });
+
+    // 24. Vinyl Fine Detune (-18c)
+    presets_.push_back({
+        "Vinyl Fine Tune", "Pitch & Flip",
+        "Subtle -18 cent turntable pitch offset for tuning off-pitch vinyl crates",
+        true, {},
+        { { kRouting, 5 },
+          { kPitchEnabled, 1 }, { kPitchMode, 1 }, { kPitchSemitones, 0.0f }, { kPitchCents, -18.0f },
+          { kMovEnabled, 1 }, { kMovNoise, 0.14f }, { kMovNoiseFlavor, 1 } }
+    });
+
+    // 25. Trap Vocal Snap (C Min)
+    presets_.push_back({
+        "Vocal Auto-Tune Cm", "Pitch & Flip",
+        "Fast C Minor mono auto-tune snap | airy Tube presence | 2:1 vocal control",
+        true, {},
+        { { kRouting, 2 }, { kHqMode, 1 },
+          { kPitchEnabled, 1 }, { kPitchMode, 2 }, { kPitchKey, 0 }, { kPitchScale, 2 }, { kPitchRetune, 0.92f },
+          { kSatEnabled, 1 }, { kSatModel, 0 }, { kSatDrive, 0.22f }, { kSatEven, 0.50f }, { kSatMix, 0.40f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 95.0f }, { kToneHighDb, 1.8f },
+          { kDynEnabled, 1 }, { kDynComp, 0.35f }, { kDynRatio, 0 }, { kDynAttackMs, 8.0f }, { kDynReleaseMs, 95.0f }, { kDynMix, 0.80f } }
+    });
+
+    // 26. 808 Sub Auto-Lock (C Pent)
+    presets_.push_back({
+        "808 Sub Auto-Lock", "Pitch & Flip",
+        "Mono auto-tune locks unruly 808 glides into C Minor Pentatonic | Bass Mono + Transformer",
+        true, {},
+        { { kRouting, 3 }, { kStereoMode, 1 }, { kHqMode, 1 },
+          { kPitchEnabled, 1 }, { kPitchMode, 2 }, { kPitchKey, 0 }, { kPitchScale, 3 }, { kPitchRetune, 0.85f },
+          { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.46f }, { kSatCharacter, 0.65f }, { kSatOdd, 0.52f }, { kSatMix, 0.68f },
+          { kMacroWeight, 0.32f } }
+    });
+
+    // 27. Mastering HQ Tape (30 ips)
+    presets_.push_back({
+        "Master HQ 30 ips", "Butter",
+        "4x HQ oversampling | ultra-clean 30 ips Studio Tape | 2:1 gentle glue | Bass Mono",
+        true, {},
+        { { kRouting, 5 }, { kHqMode, 2 }, { kStereoMode, 1 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 2 }, { kTapeDrive, 0.14f }, { kTapeBias, 0.64f }, { kTapeLowEmph, 0.18f }, { kTapeHighEmph, 0.60f }, { kTapeMix, 0.50f },
+          { kSatEnabled, 1 }, { kSatModel, 3 }, { kSatDrive, 0.16f }, { kSatEven, 0.35f }, { kSatMix, 0.35f },
+          { kDynEnabled, 1 }, { kDynComp, 0.18f }, { kDynRatio, 0 }, { kDynScHpf, 1 }, { kDynAttackMs, 28.0f }, { kDynReleaseMs, 180.0f }, { kDynMix, 0.45f } }
+    });
+
+    // 28. Silk Console Bus
+    presets_.push_back({
+        "Silk Console Bus", "Butter",
+        "2x HQ analog console summing sheen | subtle low punch | zero mud",
+        true, {},
+        { { kRouting, 5 }, { kHqMode, 1 },
+          { kSatEnabled, 1 }, { kSatModel, 3 }, { kSatDrive, 0.24f }, { kSatCharacter, 0.52f }, { kSatEven, 0.46f }, { kSatOdd, 0.14f }, { kSatMix, 0.58f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLowDb, 0.8f }, { kToneHighDb, 1.0f },
+          { kMacroWarmth, 0.16f } }
+    });
+
+    // 29. Warm 808 Growl
+    presets_.push_back({
+        "Warm 808 Growl", "Boom Bap",
+        "Iron-core Transformer harmonics for small-speaker translation | Bass Mono | 2x HQ",
+        true, {},
+        { { kRouting, 3 }, { kStereoMode, 1 }, { kHqMode, 1 },
+          { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.54f }, { kSatCharacter, 0.70f }, { kSatEven, 0.32f }, { kSatOdd, 0.58f }, { kSatMix, 0.72f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLpfHz, 4800.0f }, { kToneLpfRes, 0.22f }, { kToneLowDb, 2.0f },
+          { kMacroWeight, 0.30f } }
+    });
+
+    // 30. Sidechain Pump Loop
+    presets_.push_back({
+        "Kick Duck Loop", "Boom Bap",
+        "Ready for DAW external sidechain kick ducking | warm MPC60 texture | 8:1 pump",
+        true, {},
+        { { kRouting, 1 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 1 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 36000.0f }, { kSamplerRecon, 0.75f },
+          { kDynEnabled, 1 }, { kDynComp, 0.62f }, { kDynRatio, 2 }, { kDynScHpf, 0 }, { kDynExtSc, 1 },
+          { kDynAttackMs, 3.0f }, { kDynReleaseMs, 115.0f }, { kDynDensity, 0.35f }, { kDynMix, 0.90f } }
+    });
+
+    // 31. Amp Hum & Crate Dust
+    presets_.push_back({
+        "Amp Hum & Dust", "Dust",
+        "60 Hz vintage amp warmth | resonant mid-scoop | gentle tape sway",
+        true, {},
+        { { kRouting, 0 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.30f }, { kTapeMix, 0.65f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 70.0f }, { kToneLpfHz, 11500.0f }, { kToneLpfRes, 0.20f },
+          { kMovEnabled, 1 }, { kMovWow, 0.16f }, { kMovDrift, 0.14f }, { kMovNoise, 0.24f }, { kMovNoiseFlavor, 3 } }
+    });
+
+    // 32. Cassette 4-Track
+    presets_.push_back({
+        "Cassette 4-Track", "Tape",
+        "Saturated 7.5 ips cassette print | tape hiss + flutter | punchy mid focus",
+        true, {},
+        { { kRouting, 0 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 2 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.64f }, { kTapeBias, 0.35f },
+          { kTapeComp, 0.55f }, { kTapeHighEmph, 0.42f }, { kTapeMix, 0.92f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 85.0f }, { kToneMidDb, 1.8f }, { kToneMidHz, 1100.0f }, { kToneLpfHz, 11000.0f },
+          { kMovEnabled, 1 }, { kMovWow, 0.26f }, { kMovFlutter, 0.24f }, { kMovNoise, 0.22f }, { kMovNoiseFlavor, 0 } }
+    });
+
+    // 33. S950 Resonant Piano
+    presets_.push_back({
+        "S950 Resonant Keys", "Soul",
+        "22 kHz S950 bandwidth + warm resonant LPF sweep | silky Tube glow",
+        true, {},
+        { { kRouting, 1 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 2 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 22000.0f }, { kSamplerRecon, 0.78f },
+          { kSatEnabled, 1 }, { kSatModel, 0 }, { kSatDrive, 0.24f }, { kSatEven, 0.55f }, { kSatMix, 0.48f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLpfHz, 5400.0f }, { kToneLpfRes, 0.38f } }
+    });
+
+    // 34. Liquid Warp & Sub
+    presets_.push_back({
+        "Liquid Warp & Sub", "Destroy",
+        "2x HQ anti-aliased Warp wavefolder + -1 octave Sub + 1/16 tempo sync",
+        true, {},
+        { { kRouting, 4 }, { kHqMode, 1 }, { kFxSync, 1 },
+          { kMacroWarp, 0.56f }, { kMacroSub, 0.42f }, { kMacroCrunch, 0.22f }, { kMacroWarmth, 0.20f } }
+    });
+
+    // 35. Lo-Fi Bell Ring Mod
+    presets_.push_back({
+        "Hollow Bell Ring", "Destroy",
+        "2x HQ warm sine ring-mod + 1/8 Ghost swells + SP-1200 texture",
+        true, {},
+        { { kRouting, 4 }, { kHqMode, 1 }, { kFxSync, 2 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 10.5f }, { kSamplerRateHz, 20000.0f }, { kSamplerRecon, 0.40f },
+          { kMacroRing, 0.46f }, { kMacroGhost, 0.35f }, { kMacroWarmth, 0.22f } }
+    });
 }
 
 juce::StringArray PresetManager::getCategories() const
 {
-    return { "All", "Butter", "Soul", "Tape", "SP Character", "Dust", "Boom Bap", "Destroy", "Clean Color", "User" };
+    return { "All", "Butter", "Soul", "Tape", "SP Character", "Boom Bap", "Pitch & Flip", "Dust", "Destroy", "Clean Color", "User" };
 }
 
 std::vector<int> PresetManager::getIndicesForCategory(const juce::String& category,
