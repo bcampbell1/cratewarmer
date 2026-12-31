@@ -87,8 +87,9 @@ void PitchTuneModule::prepare(double sampleRate)
 
     // ~48 ms WSOLA grain window -> ~24 ms nominal latency (even integer, deep bass splice immunity)
     grainWindowLen_ = std::max(512, (static_cast<int>(std::lround(sampleRate_ * 0.048)) / 2) * 2);
-    wsolaSearchRad_ = std::clamp(static_cast<int>(std::lround(sampleRate_ * 0.0033)), 32, 320);
-    const int bufSize = nextPow2(grainWindowLen_ * 2 + wsolaSearchRad_ * 4 + 256);
+    wsolaSearchRad_ = std::clamp(static_cast<int>(std::lround(sampleRate_ * 0.0040)), 48, 360);
+    const int maxTuneSearch = std::clamp(static_cast<int>(std::lround(sampleRate_ / 62.0)), 256, 1024);
+    const int bufSize = nextPow2(grainWindowLen_ * 2 + maxTuneSearch * 3 + 256);
     grainMask_ = bufSize - 1;
 
     for (size_t ch = 0; ch < static_cast<size_t>(kMaxChannels); ++ch)
@@ -113,6 +114,7 @@ void PitchTuneModule::prepare(double sampleRate)
 
     activeSmooth_.prepare(sampleRate_, 0.014);
     modeFadeSmooth_.prepare(sampleRate_, 0.008);
+    grainWetSmooth_.prepare(sampleRate_, 0.028);
     semiSmooth_.prepare(sampleRate_, 0.025);
     centsSmooth_.prepare(sampleRate_, 0.025);
     formantSmooth_.prepare(sampleRate_, 0.028);
@@ -149,9 +151,16 @@ void PitchTuneModule::reset() noexcept
     yinDiff_.fill(0.0);
     yinWrite_ = 0;
     yinHopCounter_ = 0;
+    yinLpState_ = 0.0;
+    yinHpState_ = 0.0;
+    yinMidiHist_.fill(0.0);
+    yinHistCount_ = 0;
+    lastSnappedMidi_ = -1;
+    unvoicedFrames_ = 0;
     detectedF0Hz_ = 0.0;
     targetTuneShiftSt_ = 0.0;
     currentTuneShiftSt_ = 0.0;
+    grainWetSmooth_.setCurrentAndTargetValue(1.0f);
 
     chromaRing_.fill(0.0f);
     chromaWrite_ = 0;
@@ -213,7 +222,7 @@ int PitchTuneModule::getLatencySamples() const noexcept
         return 0;
     if (params_.mode == PitchMode::Clean)
         return kFftSize;
-    return grainWindowLen_ / 2;
+    return grainWindowLen_ / 2 + std::max(wsolaSearchRad_, 788);
 }
 
 int PitchTuneModule::snapMidiToScale(double midiNote, int rootKey, PitchScale scale) noexcept
@@ -276,23 +285,24 @@ double PitchTuneModule::readGrainCubic(size_t ch, double delaySamples) const noe
     return ((c3 * frac + c2) * frac + c1) * frac + c0;
 }
 
-double PitchTuneModule::findBestWsolaOffset(double baseDelay, double refDelay) const noexcept
+double PitchTuneModule::findBestWsolaOffset(double baseDelay, double refDelay, int searchRad) const noexcept
 {
     if (grainMonoBuf_.empty())
         return 0.0;
 
-    // Cross-correlate a 48-sample mono snippet around the incoming splice against the active reference head
-    // so grain boundaries lock onto matching waveform cycles (eliminating bass & chord splice pops!).
-    constexpr int kTemplateLen = 48;
+    // Cross-correlate a mono snippet around the incoming splice against the active reference head
+    // so grain boundaries lock onto matching waveform cycles (PSOLA-grade alignment in Tune mode!).
+    constexpr int kTemplateLen = 64;
     constexpr int kTemplateStep = 2;
-    constexpr int kSearchStep = 4;
+    const int rad = std::max(32, searchRad);
+    const int searchStep = (rad > 280) ? 4 : 2;
     const int refBaseIdx = grainWritePos_ - static_cast<int>(std::lround(refDelay));
     const int candBaseIdx = grainWritePos_ - static_cast<int>(std::lround(baseDelay));
 
     double bestScore = -1.0e18;
     int bestOff = 0;
 
-    for (int off = -wsolaSearchRad_; off <= wsolaSearchRad_; off += kSearchStep)
+    for (int off = -rad; off <= rad; off += searchStep)
     {
         const double testDelay = baseDelay - static_cast<double>(off);
         if (testDelay < 6.0 || testDelay > static_cast<double>(grainMask_ - kTemplateLen - 8))
@@ -448,12 +458,19 @@ void PitchTuneModule::runYinDetector() noexcept
         rmsSq += s * s;
     }
     const double rms = std::sqrt(rmsSq / static_cast<double>(kYinSize));
-    if (rms < 0.005)
+    const double userOffset = static_cast<double>(params_.semitones) + static_cast<double>(params_.cents) * 0.01;
+    if (rms < 0.006)
     {
-        targetTuneShiftSt_ = static_cast<double>(params_.semitones) + static_cast<double>(params_.cents) * 0.01;
-        tuneInMidi_.store(-1, std::memory_order_relaxed);
-        tuneOutMidi_.store(-1, std::memory_order_relaxed);
-        tuneCentsErr_.store(0.0f, std::memory_order_relaxed);
+        // Hold briefly through micro-pauses/breaths before relaxing gently to userOffset (zero sudden snap!)
+        if (++unvoicedFrames_ > 8)
+        {
+            targetTuneShiftSt_ = userOffset;
+            lastSnappedMidi_ = -1;
+            yinHistCount_ = 0;
+            tuneInMidi_.store(-1, std::memory_order_relaxed);
+            tuneOutMidi_.store(-1, std::memory_order_relaxed);
+            tuneCentsErr_.store(0.0f, std::memory_order_relaxed);
+        }
         return;
     }
 
@@ -485,12 +502,13 @@ void PitchTuneModule::runYinDetector() noexcept
             : 1.0;
     }
 
+    // Strict voiced confidence threshold (0.14 primary, 0.21 fallback) rejects unvoiced sibilants & drum transients!
     int bestTau = -1;
     double bestVal = 1.0;
     for (int tau = minTau; tau < maxTau; ++tau)
     {
         const double v = yinDiff_[static_cast<size_t>(tau)];
-        if (v < 0.16)
+        if (v < 0.14)
         {
             while (tau + 1 < maxTau && yinDiff_[static_cast<size_t>(tau + 1)] < yinDiff_[static_cast<size_t>(tau)])
                 ++tau;
@@ -505,8 +523,12 @@ void PitchTuneModule::runYinDetector() noexcept
         }
     }
 
-    if (bestTau < minTau || bestVal > 0.28)
+    if (bestTau < minTau || bestVal > 0.21)
+    {
+        ++unvoicedFrames_;
         return;
+    }
+    unvoicedFrames_ = 0;
 
     double refinedTau = static_cast<double>(bestTau);
     if (bestTau > minTau && bestTau < maxTau)
@@ -523,11 +545,37 @@ void PitchTuneModule::runYinDetector() noexcept
     if (f0 < 60.0 || f0 > 1200.0)
         return;
 
-    detectedF0Hz_ = f0;
-    const double midiIn = 69.0 + 12.0 * std::log2(f0 / 440.0);
-    const int targetMidi = snapMidiToScale(midiIn, params_.key, params_.scale);
-    const double errSt = static_cast<double>(targetMidi) - midiIn;
-    const double userOffset = static_cast<double>(params_.semitones) + static_cast<double>(params_.cents) * 0.01;
+    const double rawMidi = 69.0 + 12.0 * std::log2(f0 / 440.0);
+
+    // 3-frame median filter kills single-frame octave/consonant spikes before retuning!
+    yinMidiHist_[2] = yinMidiHist_[1];
+    yinMidiHist_[1] = yinMidiHist_[0];
+    yinMidiHist_[0] = rawMidi;
+    if (yinHistCount_ < 3)
+        ++yinHistCount_;
+
+    double midiIn = rawMidi;
+    if (yinHistCount_ == 3)
+    {
+        std::array<double, 3> sorted = yinMidiHist_;
+        std::sort(sorted.begin(), sorted.end());
+        midiIn = sorted[1];
+    }
+
+    detectedF0Hz_ = 440.0 * std::pow(2.0, (midiIn - 69.0) / 12.0);
+    int targetMidi = snapMidiToScale(midiIn, params_.key, params_.scale);
+
+    // +/-18 cent hysteresis around scale-note boundaries prevents rapid chattering at retune = 100%!
+    if (lastSnappedMidi_ >= 0 && targetMidi != lastSnappedMidi_)
+    {
+        const double distOld = std::abs(static_cast<double>(lastSnappedMidi_) - midiIn);
+        const double distNew = std::abs(static_cast<double>(targetMidi) - midiIn);
+        if (distOld < distNew + 0.18)
+            targetMidi = lastSnappedMidi_;
+    }
+    lastSnappedMidi_ = targetMidi;
+
+    const double errSt = std::clamp(static_cast<double>(targetMidi) - midiIn, -2.5, 2.5);
     targetTuneShiftSt_ = std::clamp(errSt + userOffset, -12.0, 12.0);
 
     tuneInMidi_.store(static_cast<int>(std::lround(midiIn)), std::memory_order_relaxed);
@@ -542,7 +590,17 @@ void PitchTuneModule::processGrainFrame(std::array<float, 2>& frame,
 {
     const int channels = std::min(numChannels, kMaxChannels);
     const double winLen = static_cast<double>(grainWindowLen_);
-    const double baseMargin = static_cast<double>(wsolaSearchRad_) + 8.0;
+
+    // Keep baseMargin strictly constant so delayA/delayB NEVER jump when detectedF0Hz_ changes!
+    // Only searchRad (used at Hann zero-crossings!) adapts to the detected pitch period.
+    int searchRad = wsolaSearchRad_;
+    if (activeMode_ == PitchMode::Tune && detectedF0Hz_ >= 65.0)
+    {
+        const int periodSamples = static_cast<int>(std::ceil(sampleRate_ / detectedF0Hz_));
+        searchRad = std::clamp(static_cast<int>(std::lround(static_cast<double>(periodSamples) * 1.15)),
+                               wsolaSearchRad_, 780);
+    }
+    const double baseMargin = static_cast<double>(std::max(wsolaSearchRad_, 788));
 
     const double prevPhase = grainPhase_;
     const double delta = (1.0 - ratio) / winLen;
@@ -572,13 +630,13 @@ void PitchTuneModule::processGrainFrame(std::array<float, 2>& frame,
     {
         const double delayA0 = baseMargin + pA * winLen;
         const double delayBRef = baseMargin + pB * winLen + wsolaOffsetB_;
-        wsolaOffsetA_ = findBestWsolaOffset(delayA0, delayBRef);
+        wsolaOffsetA_ = findBestWsolaOffset(delayA0, delayBRef, searchRad);
     }
     if (wrappedB)
     {
         const double delayB0 = baseMargin + pB * winLen;
         const double delayARef = baseMargin + pA * winLen + wsolaOffsetA_;
-        wsolaOffsetB_ = findBestWsolaOffset(delayB0, delayARef);
+        wsolaOffsetB_ = findBestWsolaOffset(delayB0, delayARef, searchRad);
     }
 
     const double wA = 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * pA));
@@ -601,10 +659,16 @@ void PitchTuneModule::processGrainFrame(std::array<float, 2>& frame,
         }
     }
 
-    // Smoothly blend into exact center tap around 0 st (ZERO hard discontinuity!)
+    // In Tune mode, stay continuously on the WSOLA heads (never rapidly crossfading to a 24ms-offset static tap
+    // when crossing 0 st!). In Grain mode, smooth grainWet slowly over 28 ms.
     const double semiDist = std::abs(12.0 * std::log2(std::max(0.25, ratio)));
-    const double grainWet = std::clamp(semiDist / 0.08, 0.0, 1.0);
-    const int centerTap = (grainWritePos_ - grainWindowLen_ / 2) & grainMask_;
+    const float targetGrainWet = (activeMode_ == PitchMode::Tune)
+                               ? 1.0f
+                               : static_cast<float>(std::clamp(semiDist / 0.12, 0.0, 1.0));
+    grainWetSmooth_.setTargetValue(targetGrainWet);
+    const double grainWet = static_cast<double>(grainWetSmooth_.getNextValue());
+    const int centerDelay = static_cast<int>(std::lround(baseMargin)) + grainWindowLen_ / 2;
+    const int centerTap = (grainWritePos_ - centerDelay) & grainMask_;
 
     for (int ch = 0; ch < channels; ++ch)
     {
@@ -852,7 +916,13 @@ void PitchTuneModule::processFrame(std::array<float, 2>& frame, int numChannels)
     const float cents = centsSmooth_.getNextValue();
     const float formant = formantSmooth_.getNextValue();
 
-    yinRing_[static_cast<size_t>(yinWrite_)] = monoIn;
+    // Band-limit the YIN analysis tap (~55 Hz .. ~1.1 kHz) so sibilance, hi-hats, and DC never glitch pitch tracking!
+    const double yinLpAlpha = std::clamp(2.0 * std::numbers::pi * 1150.0 / sampleRate_, 0.02, 0.45);
+    const double yinHpAlpha = std::clamp(2.0 * std::numbers::pi * 55.0 / sampleRate_, 0.001, 0.05);
+    yinHpState_ += yinHpAlpha * (static_cast<double>(monoIn) - yinHpState_);
+    const double yinHpOut = static_cast<double>(monoIn) - yinHpState_;
+    yinLpState_ += yinLpAlpha * (yinHpOut - yinLpState_);
+    yinRing_[static_cast<size_t>(yinWrite_)] = static_cast<float>(yinLpState_);
     yinWrite_ = (yinWrite_ + 1) & (kYinSize - 1);
 
     chromaLpState_ += 0.35 * (static_cast<double>(monoIn) - chromaLpState_);
@@ -886,7 +956,8 @@ void PitchTuneModule::processFrame(std::array<float, 2>& frame, int numChannels)
                 yinHopCounter_ = 0;
                 runYinDetector();
             }
-            const double retuneMs = 95.0 - static_cast<double>(clampValue(params_.retune, 0.0f, 1.0f)) * 91.0;
+            // Retune speed: 1.0 -> 9 ms crisp hard snap (still instant to ear, zero derivative pop!), 0.0 -> 95 ms smooth glide
+            const double retuneMs = 95.0 - static_cast<double>(clampValue(params_.retune, 0.0f, 1.0f)) * 86.0;
             const double alpha = 1.0 - std::exp(-1.0 / (sampleRate_ * retuneMs * 0.001));
             currentTuneShiftSt_ += alpha * (targetTuneShiftSt_ - currentTuneShiftSt_);
             activeRatio = std::pow(2.0, std::clamp(currentTuneShiftSt_, -12.5, 12.5) / 12.0);

@@ -1170,6 +1170,43 @@ TEST_CASE("Factory Preset DSP Audit: loudness, peak safety, HF balance, latency,
         REQUIRE(maxStep < 0.25f);
     }
 
+    // Regression guard: Tune mode at retune = 100% on vibrato + note-boundary glide stays click-free!
+    {
+        PitchTuneModule pt;
+        pt.prepare(fs);
+        PitchTuneParams pp;
+        pp.enabled = true;
+        pp.mode = PitchMode::Tune;
+        pp.key = 0; // C
+        pp.scale = PitchScale::Minor;
+        pp.retune = 1.0f; // 100% hard snap!
+        pt.setParams(pp);
+        pt.reset();
+
+        double phase = 0.0;
+        float prev = 0.0f;
+        float maxStep = 0.0f;
+        for (int i = 0; i < 32000; ++i)
+        {
+            const double t = static_cast<double>(i) / fs;
+            // Expressive vocal-style vibrato gliding right across C4 -> D4 -> Eb4 note boundaries + harmonic overtones
+            const double midi = 60.0 + 1.6 * std::sin(2.0 * std::numbers::pi * 1.8 * t)
+                              + 0.35 * std::sin(2.0 * std::numbers::pi * 5.8 * t);
+            const double hz = 440.0 * std::pow(2.0, (midi - 69.0) / 12.0);
+            phase += 2.0 * std::numbers::pi * hz / fs;
+            const float x = static_cast<float>(0.24 * std::sin(phase) + 0.09 * std::sin(2.0 * phase) + 0.04 * std::sin(3.0 * phase));
+            std::array<float, 2> f{ x, x };
+            pt.processFrame(f, 2);
+            REQUIRE(std::isfinite(f[0]));
+            if (i > 2048)
+                maxStep = std::max(maxStep, std::abs(f[0] - prev));
+            prev = f[0];
+        }
+        // Smooth waveform derivative on a ~300 Hz vocal fundamental + 2nd/3rd harmonics (~0.04/sample);
+        // any splice/jump pop spikes > 0.20!
+        REQUIRE(maxStep < 0.16f);
+    }
+
     // Regression guard: FX Free Time ms (60 ms vs 500 ms) alters Ghost/Warp cleanly
     {
         auto runFree = [&](float ms) {

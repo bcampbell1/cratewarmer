@@ -1122,8 +1122,8 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
 
     // Muted non-clickable technical status readout (never crimson so it never looks like a button!)
     const juce::String statusTxt = !pitchEnabledState_ ? "0% cpu off"
-                                 : (pitchMode == 2 ? "mono | 24ms"
-                                    : (pitchMode == 1 ? "poly | 42ms" : "poly | 24ms"));
+                                 : (pitchMode == 2 ? "mono | 40ms"
+                                    : (pitchMode == 1 ? "poly | 42ms" : "poly | 40ms"));
     g.setColour(ui::Palette::kInkMuted);
     g.setFont(ui::makeRetroFont(7.8f, false));
     g.drawText(statusTxt, 1012, static_cast<int>(pitchStripBounds_.getY()) + 18, 88, 22,

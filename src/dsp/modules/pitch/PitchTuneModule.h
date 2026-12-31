@@ -91,7 +91,7 @@ private:
     void updateChromaFromSpectrum(const std::array<double, kChromaFftSize / 2 + 1>& mag, double analysisRate) noexcept;
     void runPeriodicChroma() noexcept;
     [[nodiscard]] double readGrainCubic(size_t ch, double delaySamples) const noexcept;
-    [[nodiscard]] double findBestWsolaOffset(double baseDelay, double refDelay) const noexcept;
+    [[nodiscard]] double findBestWsolaOffset(double baseDelay, double refDelay, int searchRad) const noexcept;
     [[nodiscard]] static int snapMidiToScale(double midiNote, int rootKey, PitchScale scale) noexcept;
 
     template <size_t N>
@@ -136,15 +136,22 @@ private:
     std::array<int, kFftSize / 2 + 1> peakBin_{};
     std::array<std::complex<double>, kFftSize / 2 + 1> synAccum_{};
 
-    // YIN monophonic pitch detector buffers
+    // YIN monophonic pitch detector buffers (band-limited analysis + 3-frame median + note hysteresis)
     static constexpr int kYinSize = 1024;
     std::array<float, kYinSize> yinRing_{};
     std::array<double, kYinSize / 2> yinDiff_{};
     int yinWrite_ = 0;
     int yinHopCounter_ = 0;
+    double yinLpState_ = 0.0;
+    double yinHpState_ = 0.0;
+    std::array<double, 3> yinMidiHist_{ 0.0, 0.0, 0.0 };
+    int yinHistCount_ = 0;
+    int lastSnappedMidi_ = -1;
+    int unvoicedFrames_ = 0;
     double detectedF0Hz_ = 0.0;
     double targetTuneShiftSt_ = 0.0;
     double currentTuneShiftSt_ = 0.0;
+    ParameterSmoother grainWetSmooth_{};
 
     // Live 12-pitch-class chroma key detector (4x decimated -> ~11.7 Hz FFT bin spacing!)
     std::array<double, kChromaFftSize> chromaWin_{};
