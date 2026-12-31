@@ -159,9 +159,11 @@ private:
 class EqCurveDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    void setState(float lowDb, float midDb, float highDb, float hpfHz, float lpfHz, bool enabled);
+    void setState(float lowDb, float midDb, float midHz, float highDb,
+                  float hpfHz, float lpfHz, float lpfRes, bool enabled);
     void updateSpectrum(const std::array<float, 512>& audioSamples, double sampleRate);
     std::function<void(int bandIdx, float newDb)> onBandDragged;
+    std::function<void(float newMidHz)> onMidFreqDragged;
 
     void paint(juce::Graphics& g) override;
     void mouseDown(const juce::MouseEvent& e) override;
@@ -174,9 +176,11 @@ private:
 
     float lowDb_ = 0.0f;
     float midDb_ = 0.0f;
+    float midHz_ = 950.0f;
     float highDb_ = 0.0f;
     float hpfHz_ = 20.0f;
     float lpfHz_ = 20000.0f;
+    float lpfRes_ = 0.0f;
     bool enabled_ = false;
     int activeNode_ = -1;
     std::array<float, kNumSpecBins> specBins_{};

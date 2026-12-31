@@ -91,6 +91,7 @@ private:
     std::atomic<float>* softClipParam_ = nullptr;
     std::atomic<float>* stereoModeParam_ = nullptr;
     std::atomic<float>* hqModeParam_ = nullptr;
+    std::atomic<float>* fxSyncParam_ = nullptr;
 
     // Global post-chain controls
     std::atomic<float>* macroTextureParam_ = nullptr;
@@ -140,15 +141,20 @@ private:
     std::atomic<float>* tonePlacementParam_ = nullptr;
     std::atomic<float>* toneLowDbParam_ = nullptr;
     std::atomic<float>* toneMidDbParam_ = nullptr;
+    std::atomic<float>* toneMidHzParam_ = nullptr;
     std::atomic<float>* toneHighDbParam_ = nullptr;
     std::atomic<float>* toneHpfHzParam_ = nullptr;
     std::atomic<float>* toneLpfHzParam_ = nullptr;
+    std::atomic<float>* toneLpfResParam_ = nullptr;
     std::atomic<float>* toneLowEmphParam_ = nullptr;
     std::atomic<float>* toneHfSoftenParam_ = nullptr;
 
     // Dynamics
     std::atomic<float>* dynEnabledParam_ = nullptr;
     std::atomic<float>* dynCompParam_ = nullptr;
+    std::atomic<float>* dynRatioParam_ = nullptr;
+    std::atomic<float>* dynScHpfParam_ = nullptr;
+    std::atomic<float>* dynExtScParam_ = nullptr;
     std::atomic<float>* dynAttackMsParam_ = nullptr;
     std::atomic<float>* dynReleaseMsParam_ = nullptr;
     std::atomic<float>* dynDensityParam_ = nullptr;
@@ -170,6 +176,7 @@ private:
 
     std::array<std::atomic<int>, 6> customOrder_{ { 0, 1, 2, 3, 4, 5 } };
     std::atomic<int> desiredLatencySamples_{ 0 };
+    double hostBpm_ = 120.0;
 
     juce::ValueTree slotAState_;
     juce::ValueTree slotBState_;

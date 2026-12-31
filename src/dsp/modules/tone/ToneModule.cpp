@@ -31,9 +31,11 @@ void ToneModule::prepare(double sampleRate)
 
     lowDbSmooth_.prepare(sampleRate_, 0.015);
     midDbSmooth_.prepare(sampleRate_, 0.015);
+    midHzSmooth_.prepare(sampleRate_, 0.015);
     highDbSmooth_.prepare(sampleRate_, 0.015);
     hpfSmooth_.prepare(sampleRate_, 0.015);
     lpfSmooth_.prepare(sampleRate_, 0.015);
+    lpfResSmooth_.prepare(sampleRate_, 0.015);
     lowEmphSmooth_.prepare(sampleRate_, 0.015);
     hfSoftSmooth_.prepare(sampleRate_, 0.015);
 
@@ -56,9 +58,11 @@ void ToneModule::reset() noexcept
 
     lowDbSmooth_.setCurrentAndTargetValue(clampValue(params_.lowDb, -12.0f, 12.0f));
     midDbSmooth_.setCurrentAndTargetValue(clampValue(params_.midDb, -12.0f, 12.0f));
+    midHzSmooth_.setCurrentAndTargetValue(clampValue(params_.midHz, 200.0f, 4500.0f));
     highDbSmooth_.setCurrentAndTargetValue(clampValue(params_.highDb, -12.0f, 12.0f));
     hpfSmooth_.setCurrentAndTargetValue(clampValue(params_.hpfHz, 20.0f, 2000.0f));
-    lpfSmooth_.setCurrentAndTargetValue(clampValue(params_.lpfHz, 800.0f, 20000.0f));
+    lpfSmooth_.setCurrentAndTargetValue(clampValue(params_.lpfHz, 200.0f, 20000.0f));
+    lpfResSmooth_.setCurrentAndTargetValue(clampValue(params_.lpfRes, 0.0f, 1.0f));
     lowEmphSmooth_.setCurrentAndTargetValue(clampValue(params_.lowEmph, 0.0f, 1.0f));
     hfSoftSmooth_.setCurrentAndTargetValue(clampValue(params_.hfSoften, 0.0f, 1.0f));
     updateCounter_ = 0;
@@ -70,9 +74,11 @@ void ToneModule::setParams(const ToneParams& params) noexcept
     params_ = params;
     lowDbSmooth_.setTargetValue(clampValue(params_.lowDb, -12.0f, 12.0f));
     midDbSmooth_.setTargetValue(clampValue(params_.midDb, -12.0f, 12.0f));
+    midHzSmooth_.setTargetValue(clampValue(params_.midHz, 200.0f, 4500.0f));
     highDbSmooth_.setTargetValue(clampValue(params_.highDb, -12.0f, 12.0f));
     hpfSmooth_.setTargetValue(clampValue(params_.hpfHz, 20.0f, 2000.0f));
-    lpfSmooth_.setTargetValue(clampValue(params_.lpfHz, 800.0f, 20000.0f));
+    lpfSmooth_.setTargetValue(clampValue(params_.lpfHz, 200.0f, 20000.0f));
+    lpfResSmooth_.setTargetValue(clampValue(params_.lpfRes, 0.0f, 1.0f));
     lowEmphSmooth_.setTargetValue(clampValue(params_.lowEmph, 0.0f, 1.0f));
     hfSoftSmooth_.setTargetValue(clampValue(params_.hfSoften, 0.0f, 1.0f));
 }
@@ -81,11 +87,16 @@ void ToneModule::updateFilters() noexcept
 {
     const double lowDb = static_cast<double>(lowDbSmooth_.getCurrentValue());
     const double midDb = static_cast<double>(midDbSmooth_.getCurrentValue());
+    const double midHz = std::clamp(static_cast<double>(midHzSmooth_.getCurrentValue()), 200.0, 4500.0);
     const double highDb = static_cast<double>(highDbSmooth_.getCurrentValue());
     const double hpfHz = static_cast<double>(hpfSmooth_.getCurrentValue());
     const double lpfHz = static_cast<double>(lpfSmooth_.getCurrentValue());
+    const double lpfRes = static_cast<double>(lpfResSmooth_.getCurrentValue());
     const double lowEmph = static_cast<double>(lowEmphSmooth_.getCurrentValue());
     const double hfSoft = static_cast<double>(hfSoftSmooth_.getCurrentValue());
+
+    // Musical quadratic taper: 0 -> Butterworth 0.707, 0.5 -> warm MPC bump ~2.1, 1.0 -> juicy Q ~6.2
+    const double lpfQ = 0.7071067811865476 + (lpfRes * lpfRes) * 5.5;
 
     // HF softening sweeps smoothly from open (0.45 * Fs) down to silky 7.5 kHz.
     const double maxFc = 0.45 * sampleRate_;
@@ -95,10 +106,10 @@ void ToneModule::updateFilters() noexcept
     {
         const size_t idx = static_cast<size_t>(ch);
         hpf_[idx].setCutoffAndQ(hpfHz, 0.7071067811865476);
-        lpf_[idx].setCutoffAndQ(lpfHz, 0.7071067811865476);
+        lpf_[idx].setCutoffAndQ(lpfHz, lpfQ);
         lowShelf_[idx].setLowShelf(110.0, lowDb, 0.78);
         lowEmphBell_[idx].setPeakingEQ(65.0, 0.9, lowEmph * 4.5);
-        midBell_[idx].setPeakingEQ(950.0, 0.85, midDb);
+        midBell_[idx].setPeakingEQ(midHz, 0.90, midDb);
         highShelf_[idx].setHighShelf(6800.0, highDb, 0.78);
         hfSoftFilter_[idx].setCutoffHz(softCutoff);
     }
@@ -139,9 +150,11 @@ float ToneModule::processPre(int channel, float input) noexcept
     {
         lowDbSmooth_.advance();
         midDbSmooth_.advance();
+        midHzSmooth_.advance();
         highDbSmooth_.advance();
         hpfSmooth_.advance();
         lpfSmooth_.advance();
+        lpfResSmooth_.advance();
         lowEmphSmooth_.advance();
         hfSoftSmooth_.advance();
         if ((updateCounter_++ & 7) == 0)
@@ -165,9 +178,11 @@ float ToneModule::processPost(int channel, float input) noexcept
     {
         lowDbSmooth_.advance();
         midDbSmooth_.advance();
+        midHzSmooth_.advance();
         highDbSmooth_.advance();
         hpfSmooth_.advance();
         lpfSmooth_.advance();
+        lpfResSmooth_.advance();
         lowEmphSmooth_.advance();
         hfSoftSmooth_.advance();
         if ((updateCounter_++ & 7) == 0)

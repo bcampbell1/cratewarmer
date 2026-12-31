@@ -21,11 +21,13 @@ struct ToneParams
     TonePlacement placement = TonePlacement::Post;
     float lowDb = 0.0f;       // -12 .. +12 dB
     float midDb = 0.0f;       // -12 .. +12 dB
+    float midHz = 950.0f;     // 200 .. 4500 Hz (sweepable mid center frequency)
     float highDb = 0.0f;      // -12 .. +12 dB
     float hpfHz = 20.0f;      // 20 .. 2000 Hz
-    float lpfHz = 20000.0f;   // 800 .. 20000 Hz
-    float lowEmph = 0.15f;    // 0 .. 1 (subtle vintage punch around 65 Hz)
-    float hfSoften = 0.10f;   // 0 .. 1 (passive high-frequency softening)
+    float lpfHz = 20000.0f;   // 200 .. 20000 Hz
+    float lpfRes = 0.0f;      // 0 .. 1 (0 = Butterworth 0.707, 1 = juicy resonant filter Q ~6.2)
+    float lowEmph = 0.0f;     // 0 .. 1 (subtle vintage punch around 65 Hz)
+    float hfSoften = 0.0f;    // 0 .. 1 (passive high-frequency softening)
 };
 
 /**
@@ -62,9 +64,11 @@ private:
 
     ParameterSmoother lowDbSmooth_{};
     ParameterSmoother midDbSmooth_{};
+    ParameterSmoother midHzSmooth_{};
     ParameterSmoother highDbSmooth_{};
     ParameterSmoother hpfSmooth_{};
     ParameterSmoother lpfSmooth_{};
+    ParameterSmoother lpfResSmooth_{};
     ParameterSmoother lowEmphSmooth_{};
     ParameterSmoother hfSoftSmooth_{};
     int updateCounter_ = 0;

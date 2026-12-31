@@ -52,6 +52,12 @@ void DynamicsModule::setParams(const DynamicsParams& params) noexcept
             roundOs4_[static_cast<size_t>(ch)].reset();
         }
     }
+    if (params.scHpf != params_.scHpf)
+    {
+        const double fc = (params.scHpf == DynScHpf::Hz180) ? 180.0 : 90.0;
+        for (int ch = 0; ch < kMaxChannels; ++ch)
+            scHpf_[static_cast<size_t>(ch)].setCutoffHz(fc);
+    }
     params_ = params;
     compSmooth_.setTargetValue(clampValue(params_.comp, 0.0f, 1.0f));
     densitySmooth_.setTargetValue(clampValue(params_.density, 0.0f, 1.0f));
@@ -59,7 +65,11 @@ void DynamicsModule::setParams(const DynamicsParams& params) noexcept
     activeSmooth_.setTargetValue(params_.enabled ? 1.0f : 0.0f);
 }
 
-void DynamicsModule::processFrame(float* const* channelData, int numChannels, int sampleIndex) noexcept
+void DynamicsModule::processFrame(float* const* channelData,
+                                  int numChannels,
+                                  int sampleIndex,
+                                  const float* const* sidechainData,
+                                  int sidechainChannels) noexcept
 {
     const float comp = compSmooth_.getNextValue();
     const float density = densitySmooth_.getNextValue();
@@ -73,15 +83,22 @@ void DynamicsModule::processFrame(float* const* channelData, int numChannels, in
     }
 
     const int safeChannels = std::min(numChannels, kMaxChannels);
+    const bool useExtSc = params_.extSidechain && sidechainData != nullptr && sidechainChannels > 0;
+    const int detChannels = useExtSc ? std::min(sidechainChannels, kMaxChannels) : safeChannels;
+
     double detectorPeak = 0.0;
-    for (int ch = 0; ch < safeChannels; ++ch)
+    for (int ch = 0; ch < detChannels; ++ch)
     {
-        if (channelData[ch] == nullptr)
+        const float* src = useExtSc ? sidechainData[ch] : channelData[ch];
+        if (src == nullptr)
             continue;
-        const double x = static_cast<double>(sanitizeSample(channelData[ch][sampleIndex]));
-        const double sc = scHpf_[static_cast<size_t>(ch)].processHighPass(x);
-        // Gentle blend of HPF'd sidechain & raw signal so sub kicks still compress tastefully.
-        const double det = std::abs(0.75 * sc + 0.25 * x);
+        const double x = static_cast<double>(sanitizeSample(src[sampleIndex]));
+        double det = std::abs(x);
+        if (params_.scHpf != DynScHpf::Off)
+        {
+            const double sc = scHpf_[static_cast<size_t>(ch)].processHighPass(x);
+            det = std::abs(0.85 * sc + 0.15 * x);
+        }
         if (det > detectorPeak)
             detectorPeak = det;
     }
@@ -98,9 +115,16 @@ void DynamicsModule::processFrame(float* const* channelData, int numChannels, in
     const double coeff = (inputDb > envDb_) ? attCoeff : relCoeff;
     envDb_ = inputDb + coeff * (envDb_ - inputDb);
 
-    // Musical soft-knee gain computer.
-    const double thresholdDb = -2.0 - static_cast<double>(comp) * 28.0; // -2 dB .. -30 dB
-    const double ratio = 1.35 + static_cast<double>(comp) * 4.65;       // 1.35:1 .. 6:1
+    // Musical soft-knee gain computer with independent threshold (COMP) and selectable RATIO.
+    const double thresholdDb = -2.0 - static_cast<double>(comp) * 32.0; // -2 dB .. -34 dB
+    double ratio = 4.0;
+    switch (params_.ratio)
+    {
+        case DynRatio::R2_1:  ratio = 2.0; break;
+        case DynRatio::R4_1:  ratio = 4.0; break;
+        case DynRatio::R8_1:  ratio = 8.0; break;
+        case DynRatio::Smash: ratio = 14.0; break;
+    }
     const double kneeDb = 4.0 + static_cast<double>(density) * 10.0;    // 4 .. 14 dB soft knee
 
     const double overshoot = envDb_ - thresholdDb;

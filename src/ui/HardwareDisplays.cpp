@@ -708,13 +708,16 @@ void TubeGlowDisplay::paint(juce::Graphics& g)
 // ============================================================================
 // EqCurveDisplay (Interactive Draggable Nodes + Live 24-Band Phosphor Spectrum!)
 // ============================================================================
-void EqCurveDisplay::setState(float lowDb, float midDb, float highDb, float hpfHz, float lpfHz, bool enabled)
+void EqCurveDisplay::setState(float lowDb, float midDb, float midHz, float highDb,
+                              float hpfHz, float lpfHz, float lpfRes, bool enabled)
 {
     lowDb_ = lowDb;
     midDb_ = midDb;
+    midHz_ = juce::jlimit(200.0f, 4500.0f, midHz);
     highDb_ = highDb;
     hpfHz_ = hpfHz;
     lpfHz_ = lpfHz;
+    lpfRes_ = juce::jlimit(0.0f, 1.0f, lpfRes);
     enabled_ = enabled;
     repaint();
 }
@@ -757,7 +760,11 @@ void EqCurveDisplay::updateSpectrum(const std::array<float, 512>& audioSamples, 
 juce::Point<float> EqCurveDisplay::getNodePos(int bandIdx) const noexcept
 {
     const auto b = getLocalBounds().toFloat();
-    const float t = (bandIdx == 0) ? 0.22f : (bandIdx == 1 ? 0.54f : 0.84f);
+    float t = 0.22f;
+    if (bandIdx == 1)
+        t = juce::jlimit(0.28f, 0.78f, std::log10(std::max(20.0f, midHz_) / 20.0f) / 3.0f);
+    else if (bandIdx == 2)
+        t = 0.84f;
     const float db = (bandIdx == 0) ? lowDb_ : (bandIdx == 1 ? midDb_ : highDb_);
     const float x = b.getX() + 6.0f + t * (b.getWidth() - 12.0f);
     const float y = b.getCentreY() - (db / 14.0f) * (b.getHeight() * 0.40f);
@@ -792,6 +799,13 @@ void EqCurveDisplay::mouseDrag(const juce::MouseEvent& e)
     const float normY = (b.getCentreY() - e.position.y) / (b.getHeight() * 0.40f);
     const float db = juce::jlimit(-12.0f, 12.0f, normY * 14.0f);
     onBandDragged(activeNode_, db);
+
+    if (activeNode_ == 1 && onMidFreqDragged)
+    {
+        const float t = juce::jlimit(0.0f, 1.0f, (e.position.x - (b.getX() + 6.0f)) / std::max(1.0f, b.getWidth() - 12.0f));
+        const float hz = juce::jlimit(200.0f, 4500.0f, 20.0f * std::pow(1000.0f, t));
+        onMidFreqDragged(hz);
+    }
 }
 
 void EqCurveDisplay::paint(juce::Graphics& g)
@@ -841,11 +855,19 @@ void EqCurveDisplay::paint(juce::Graphics& g)
         const float t = static_cast<float>(i) / static_cast<float>(pts - 1);
         const float freq = 20.0f * std::pow(1000.0f, t);
         const float lowResp = lowDb_ / (1.0f + std::pow(freq / 120.0f, 2.0f));
-        const float midDist = std::log2(freq / 950.0f);
-        const float midResp = midDb_ * std::exp(-midDist * midDist * 0.9f);
+        const float midDist = std::log2(freq / std::max(200.0f, midHz_));
+        const float midResp = midDb_ * std::exp(-midDist * midDist * 0.95f);
         const float highResp = highDb_ / (1.0f + std::pow(5800.0f / freq, 2.0f));
         const float hpDrop = (hpfHz_ > 24.0f) ? (-12.0f * std::log2(std::max(1.0f, hpfHz_ / freq))) : 0.0f;
-        const float lpDrop = (lpfHz_ < 19500.0f) ? (-12.0f * std::log2(std::max(1.0f, freq / lpfHz_))) : 0.0f;
+        float lpDrop = 0.0f;
+        if (lpfHz_ < 19500.0f)
+        {
+            const float ratio = freq / std::max(200.0f, lpfHz_);
+            const float q = 0.7071f + lpfRes_ * lpfRes_ * 5.5f;
+            const float r2 = ratio * ratio;
+            const float denom = std::sqrt((1.0f - r2) * (1.0f - r2) + (ratio / q) * (ratio / q));
+            lpDrop = 20.0f * std::log10(1.0f / std::max(0.05f, denom));
+        }
         const float db = juce::jlimit(-14.0f, 14.0f, lowResp + midResp + highResp + hpDrop + lpDrop);
 
         const float x = b.getX() + 6.0f + t * (b.getWidth() - 12.0f);

@@ -111,6 +111,8 @@ public:
         bool softClip = true;
         StereoMode stereoMode = StereoMode::Stereo;
         HqMode hqMode = HqMode::Off1x;
+        FxSyncMode fxSync = FxSyncMode::Free;
+        double hostBpm = 120.0;
 
         RoutingConfig routing = RoutingConfig::ClassicConsole;
         std::array<int, 6> customOrder{ 0, 1, 2, 3, 4, 5 };
@@ -128,7 +130,11 @@ public:
     void reset() noexcept;
     void setParams(const Params& params) noexcept;
 
-    void process(float* const* channelData, int numChannels, int numSamples) noexcept;
+    void process(float* const* channelData,
+                 int numChannels,
+                 int numSamples,
+                 const float* const* sidechainData = nullptr,
+                 int sidechainChannels = 0) noexcept;
 
     [[nodiscard]] int getLatencySamples() const noexcept { return movement_.getLatencySamples(); }
     [[nodiscard]] bool isPrepared() const noexcept { return prepared_; }
@@ -169,7 +175,12 @@ private:
         Movement = 5
     };
 
-    void processSlot(ModuleSlot slot, std::array<float, 2>& frame, int numChannels) noexcept;
+    void processSlot(ModuleSlot slot,
+                     std::array<float, 2>& frame,
+                     int numChannels,
+                     const float* const* sidechainData,
+                     int sidechainChannels,
+                     int sampleIndex) noexcept;
 
     static constexpr double kGainSmoothSeconds = 0.005;
     static constexpr double kMixSmoothSeconds = 0.005;

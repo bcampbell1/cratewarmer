@@ -654,3 +654,157 @@ TEST_CASE("Phase 1: HQ 2x/4x oversampling reduces foldover aliasing on bright si
     p2.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
     REQUIRE(static_cast<int>(std::lround(p2.getAPVTS().getRawParameterValue(cratewarmer::params::kHqMode)->load())) == 2);
 }
+
+TEST_CASE("Phase 2: Tone resonant LPF, sweepable mid, Dynamics ratio/SC/extSC, and host tempo sync", "[dsp][phase2]")
+{
+    constexpr double fs = 48000.0;
+
+    // 1. Resonant LPF (Q) creates measurable resonance peak near cutoff vs Butterworth (res = 0).
+    {
+        ToneModule flatLpf, resLpf;
+        flatLpf.prepare(fs);
+        resLpf.prepare(fs);
+
+        ToneParams tp;
+        tp.enabled = true;
+        tp.placement = TonePlacement::Post;
+        tp.lpfHz = 600.0f;
+        tp.lpfRes = 0.0f;
+        flatLpf.setParams(tp);
+        flatLpf.reset();
+
+        tp.lpfRes = 0.90f;
+        resLpf.setParams(tp);
+        resLpf.reset();
+
+        double flatSq = 0.0, resSq = 0.0;
+        for (int i = 0; i < 4000; ++i)
+        {
+            const float x = 0.2f * std::sin(2.0f * std::numbers::pi_v<float> * 580.0f * static_cast<float>(i) / static_cast<float>(fs));
+            const float yf = flatLpf.processPost(0, x);
+            const float yr = resLpf.processPost(0, x);
+            if (i >= 1000)
+            {
+                flatSq += static_cast<double>(yf) * static_cast<double>(yf);
+                resSq += static_cast<double>(yr) * static_cast<double>(yr);
+            }
+        }
+        REQUIRE(std::sqrt(resSq) > std::sqrt(flatSq) * 2.2);
+    }
+
+    // 2. Sweepable mid frequency boosts target frequency cleanly (300 Hz vs 3000 Hz).
+    {
+        ToneModule mLow, mHigh;
+        mLow.prepare(fs);
+        mHigh.prepare(fs);
+        ToneParams p;
+        p.enabled = true;
+        p.placement = TonePlacement::Post;
+        p.midDb = 9.0f;
+        p.midHz = 300.0f;
+        mLow.setParams(p);
+        mLow.reset();
+        p.midHz = 3000.0f;
+        mHigh.setParams(p);
+        mHigh.reset();
+
+        double sqA = 0.0, sqB = 0.0;
+        for (int i = 0; i < 3000; ++i)
+        {
+            const float x = 0.2f * std::sin(2.0f * std::numbers::pi_v<float> * 3000.0f * static_cast<float>(i) / static_cast<float>(fs));
+            const float ya = mLow.processPost(0, x);
+            const float yb = mHigh.processPost(0, x);
+            if (i >= 800)
+            {
+                sqA += static_cast<double>(ya) * static_cast<double>(ya);
+                sqB += static_cast<double>(yb) * static_cast<double>(yb);
+            }
+        }
+        REQUIRE(std::sqrt(sqB) > std::sqrt(sqA) * 2.0);
+    }
+
+    // 3. Dynamics Smash ratio compresses harder than 2:1, SC HPF 180 Hz ignores sub-bass, and Ext SC ducks quiet signal.
+    {
+        DynamicsModule d2, dSmash;
+        d2.prepare(fs);
+        dSmash.prepare(fs);
+        DynamicsParams dp;
+        dp.enabled = true;
+        dp.comp = 0.65f;
+        dp.attackMs = 2.0f;
+        dp.releaseMs = 80.0f;
+        dp.ratio = DynRatio::R2_1;
+        d2.setParams(dp);
+        d2.reset();
+
+        dp.ratio = DynRatio::Smash;
+        dSmash.setParams(dp);
+        dSmash.reset();
+
+        for (int i = 0; i < 2048; ++i)
+        {
+            float a = 0.7f * std::sin(2.0f * std::numbers::pi_v<float> * 500.0f * static_cast<float>(i) / static_cast<float>(fs));
+            float b = a;
+            float* pa[] = { &a, &a };
+            float* pb[] = { &b, &b };
+            d2.processFrame(pa, 1, 0);
+            dSmash.processFrame(pb, 1, 0);
+        }
+        REQUIRE(dSmash.getGainReductionDb() > d2.getGainReductionDb() + 3.0f);
+
+        // External sidechain: loud SC pulse ducks quiet main audio cleanly.
+        DynamicsModule dExt;
+        dExt.prepare(fs);
+        dp.extSidechain = true;
+        dp.ratio = DynRatio::R8_1;
+        dp.scHpf = DynScHpf::Off;
+        dExt.setParams(dp);
+        dExt.reset();
+
+        for (int i = 0; i < 2048; ++i)
+        {
+            float mainSig = 0.02f; // well below threshold by itself
+            const float scSig = 0.85f * std::sin(2.0f * std::numbers::pi_v<float> * 120.0f * static_cast<float>(i) / static_cast<float>(fs));
+            float* mPtr[] = { &mainSig };
+            const float* scPtr[] = { &scSig };
+            dExt.processFrame(mPtr, 1, 0, scPtr, 1);
+        }
+        REQUIRE(dExt.getGainReductionDb() > 6.0f);
+    }
+
+    // 4. Host tempo-synced GHOST reacts to BPM changes cleanly with finite, distinct outputs.
+    {
+        auto runGhost = [&](FxSyncMode sync, double bpm) {
+            CratewarmerEngine engine;
+            engine.prepare(fs, 4096, 2);
+            CratewarmerEngine::Params p;
+            p.tape.enabled = false;
+            p.sampler.enabled = false;
+            p.saturation.enabled = false;
+            p.tone.enabled = false;
+            p.dynamics.enabled = false;
+            p.movement.enabled = false;
+            p.macros.ghost = 0.75f;
+            p.fxSync = sync;
+            p.hostBpm = bpm;
+            engine.setParams(p);
+            engine.reset();
+
+            std::vector<float> l(16000), r(16000);
+            for (size_t i = 0; i < l.size(); ++i)
+            {
+                const float env = (i % 4000 < 400) ? 1.0f : 0.05f;
+                const float s = env * 0.4f * std::sin(2.0f * std::numbers::pi_v<float> * 330.0f * static_cast<float>(i) / static_cast<float>(fs));
+                l[i] = r[i] = s;
+            }
+            float* ptrs[] = { l.data(), r.data() };
+            engine.process(ptrs, 2, static_cast<int>(l.size()));
+            for (float s : l) REQUIRE(std::isfinite(s));
+            return l;
+        };
+
+        const auto g90 = runGhost(FxSyncMode::Div1_8, 90.0);
+        const auto g140 = runGhost(FxSyncMode::Div1_8, 140.0);
+        REQUIRE(rmsDiff(g90, g140) > 0.01);
+    }
+}

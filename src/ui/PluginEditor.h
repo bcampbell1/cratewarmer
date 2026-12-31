@@ -71,6 +71,8 @@ private:
     void updatePresetLabel();
     void updateStereoModeButton();
     void updateHqButton();
+    void updateFxSyncButton();
+    void updateDynScHpfButton();
     void cycleVuCalibration();
     void togglePresetBrowser(bool show);
     void toggleAboutOverlay(bool show);
@@ -102,6 +104,7 @@ private:
     std::array<std::unique_ptr<juce::Slider>, 10> topSliders_;
     std::array<std::unique_ptr<juce::Label>, 10> topLabels_;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 10> topAtts_;
+    juce::TextButton fxSyncBtn_{ "free" };
 
     ui::VuMeterComponent vuL_{ "l" };
     ui::VuMeterComponent vuR_{ "r" };
@@ -138,7 +141,11 @@ private:
     ComboItem spOutCombo_;
     ComboItem satModelCombo_;
     ComboItem tonePlaceCombo_;
+    ComboItem dynRatioCombo_;
     ComboItem movNoiseFlavorCombo_;
+    juce::TextButton dynScHpfBtn_{ "sc 90" };
+    juce::ToggleButton dynExtScBtn_{ "ext" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dynExtScAtt_;
 
     std::vector<std::unique_ptr<MiniKnob>> moduleKnobs_;
 

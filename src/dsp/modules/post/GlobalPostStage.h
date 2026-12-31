@@ -11,6 +11,15 @@
 
 namespace cratewarmer::dsp
 {
+enum class FxSyncMode
+{
+    Free = 0,   // Free-running 220 ms ghost grain & Hz warp LFO
+    Div1_16 = 1,// 1/16 note ghost grain & 1-beat warp LFO
+    Div1_8 = 2, // 1/8 note ghost grain & 2-beat warp LFO
+    Div1_8D = 3,// Dotted 1/8 note ghost grain & 3-beat warp LFO
+    Div1_4 = 4  // 1/4 note ghost grain & 4-beat (1 bar) warp LFO
+};
+
 struct GlobalPostParams
 {
     float texture = 0.50f; // 0 = Warm, 0.5 = Neutral, 1 = Grit
@@ -24,6 +33,8 @@ struct GlobalPostParams
     float tone = 0.50f;    // 0.5 = flat, <0.5 dark, >0.5 bright
     uint32_t seed = 1987;
     HqMode hqMode = HqMode::Off1x;
+    FxSyncMode syncMode = FxSyncMode::Free;
+    double hostBpm = 120.0;
 };
 
 /**
@@ -76,10 +87,12 @@ private:
     std::array<Oversampler2x, kMaxChannels> ringOs2_{};
     std::array<Oversampler4x, kMaxChannels> ringOs4_{};
 
-    // GHOST: dual Hann-windowed reverse circular buffer (~220 ms grain window)
+    // GHOST: dual Hann-windowed reverse circular buffer (pre-allocated up to 1.8 s for tempo sync)
     std::array<std::vector<float>, kMaxChannels> ghostBuf_{};
     int ghostBufLen_ = 1;
     int ghostGrainLen_ = 1;
+    int targetGhostGrainLen_ = 1;
+    int maxGhostGrainLen_ = 1;
     int ghostWritePos_ = 0;
     double ghostPhase_ = 0.0;
     std::array<float, kMaxChannels> ghostFbState_{};

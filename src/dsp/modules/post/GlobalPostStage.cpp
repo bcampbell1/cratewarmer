@@ -50,9 +50,11 @@ void GlobalPostStage::prepare(double sampleRate)
 {
     sampleRate_ = std::max(1.0, sampleRate);
 
-    // Pre-allocate circular buffers outside the real-time audio path.
-    ghostGrainLen_ = std::max(64, static_cast<int>(sampleRate_ * 0.22));
-    ghostBufLen_ = ghostGrainLen_ * 2 + 64;
+    // Pre-allocate circular buffers outside the real-time audio path (up to 1.6 s grain for 40 BPM 1/4 sync).
+    maxGhostGrainLen_ = std::max(64, static_cast<int>(std::ceil(sampleRate_ * 1.60)));
+    ghostGrainLen_ = std::clamp(static_cast<int>(sampleRate_ * 0.22), 64, maxGhostGrainLen_);
+    targetGhostGrainLen_ = ghostGrainLen_;
+    ghostBufLen_ = maxGhostGrainLen_ * 2 + 64;
 
     subGrainLen_ = std::max(64, static_cast<int>(sampleRate_ * 0.12));
     subBufLen_ = subGrainLen_ * 2 + 64;
@@ -176,6 +178,21 @@ void GlobalPostStage::setParams(const GlobalPostParams& params) noexcept
     }
 
     params_ = params;
+
+    // Compute target GHOST reverse grain length (free 220 ms or host-BPM-synced musical division).
+    const double clampedBpm = std::clamp(params_.hostBpm, 40.0, 240.0);
+    const double beatSec = 60.0 / clampedBpm;
+    double grainSec = 0.22;
+    switch (params_.syncMode)
+    {
+        case FxSyncMode::Div1_16: grainSec = beatSec * 0.25; break;
+        case FxSyncMode::Div1_8:  grainSec = beatSec * 0.50; break;
+        case FxSyncMode::Div1_8D: grainSec = beatSec * 0.75; break;
+        case FxSyncMode::Div1_4:  grainSec = beatSec * 1.00; break;
+        case FxSyncMode::Free:
+        default:                  grainSec = 0.22; break;
+    }
+    targetGhostGrainLen_ = std::clamp(static_cast<int>(std::lround(sampleRate_ * grainSec)), 64, maxGhostGrainLen_);
     const float ghostTarget = clampValue(params_.ghost, 0.0f, 1.0f);
     const float ringTarget = clampValue(params_.ring, 0.0f, 1.0f);
     const float warpTarget = clampValue(params_.warp, 0.0f, 1.0f);
@@ -316,13 +333,31 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
 
     ghostWritePos_ = (ghostWritePos_ + 1) % ghostBufLen_;
     ghostPhase_ += 1.0 / static_cast<double>(ghostGrainLen_);
-    if (ghostPhase_ >= 1.0) ghostPhase_ -= 1.0;
+    if (ghostPhase_ >= 1.0)
+    {
+        ghostPhase_ -= 1.0;
+        ghostGrainLen_ = targetGhostGrainLen_; // Apply tempo/division updates click-free at Hann zero crossing!
+    }
+    else if (ghost <= 1.0e-4f)
+    {
+        ghostGrainLen_ = targetGhostGrainLen_;
+    }
 
     subWritePos_ = (subWritePos_ + 1) % subBufLen_;
     subPhase_ += 0.5 / static_cast<double>(subGrainLen_);
     if (subPhase_ >= 1.0) subPhase_ -= 1.0;
 
-    warpLfoPhase_ += (0.35 + static_cast<double>(warp) * 0.65) / sampleRate_;
+    double warpLfoHz = 0.35 + static_cast<double>(warp) * 0.65;
+    if (params_.syncMode != FxSyncMode::Free)
+    {
+        const double clampedBpm = std::clamp(params_.hostBpm, 40.0, 240.0);
+        const double beatsPerCycle = (params_.syncMode == FxSyncMode::Div1_16) ? 1.0
+                                   : (params_.syncMode == FxSyncMode::Div1_8)  ? 2.0
+                                   : (params_.syncMode == FxSyncMode::Div1_8D) ? 3.0
+                                                                               : 4.0;
+        warpLfoHz = (clampedBpm / 60.0) / beatsPerCycle;
+    }
+    warpLfoPhase_ += warpLfoHz / sampleRate_;
     if (warpLfoPhase_ >= 1.0) warpLfoPhase_ -= 1.0;
 
     const bool isNeutral = (std::abs(tex - 0.5f) < 1.0e-4f)

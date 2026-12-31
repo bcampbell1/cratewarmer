@@ -47,7 +47,8 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
 
     // Top bar preset browser & utility buttons
     for (auto* b : { &prevPresetBtn_, &nextPresetBtn_, &savePresetBtn_, &dupPresetBtn_,
-                     &resetBtn_, &slotABtn_, &slotBBtn_, &copySlotBtn_, &hqBtn_, &scaleBtn_, &aboutBtn_, &stereoModeBtn_ })
+                     &resetBtn_, &slotABtn_, &slotBBtn_, &copySlotBtn_, &hqBtn_, &scaleBtn_, &aboutBtn_,
+                     &stereoModeBtn_, &fxSyncBtn_, &dynScHpfBtn_ })
     {
         b->setColour(juce::TextButton::buttonColourId, ui::Palette::kPanelRecessed);
         b->setColour(juce::TextButton::textColourOffId, ui::Palette::kIvory);
@@ -187,6 +188,18 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
         addAndMakeVisible(*topLabels_[i]);
     }
 
+    fxSyncBtn_.setTooltip("syncs ghost reverse grains and warp lfo to your daw tempo (free, 1/16, 1/8, 1/8d, 1/4).");
+    fxSyncBtn_.onClick = [this] {
+        if (auto* p = processor_.getAPVTS().getParameter(params::kFxSync))
+        {
+            const int cur = juce::jlimit(0, 4, static_cast<int>(std::lround(p->convertFrom0to1(p->getValue()))));
+            const int next = (cur + 1) % 5;
+            p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(next)));
+            updateFxSyncButton();
+        }
+    };
+    updateFxSyncButton();
+
     // Studio-calibrated VU meters + CRT telemetry + RMS/Peak LED bar + auto / clip / stereo mode
     vuL_.setTooltip("left studio vu meter (calibrated 0 vu = -18 dbfs). click either vu to cycle -18 / -14 / -12 db ref.");
     vuR_.setTooltip("right studio vu meter (calibrated 0 vu = -18 dbfs). click either vu to cycle -18 / -14 / -12 db ref.");
@@ -219,11 +232,15 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
             p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(next)));
             updateStereoModeButton();
     updateHqButton();
+    updateFxSyncButton();
+    updateDynScHpfButton();
     processor_.syncHostLatency();
         }
     };
     updateStereoModeButton();
     updateHqButton();
+    updateFxSyncButton();
+    updateDynScHpfButton();
     processor_.syncHostLatency();
 
     configureKnobBehavior(inputTrimSlider_, true);
@@ -275,13 +292,18 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     addAndMakeVisible(grMeter_);
     addAndMakeVisible(movementWaveDisplay_);
 
-    // Direct manipulation: drag low / mid / high nodes right on the tone crt
+    // Direct manipulation: drag low / mid / high nodes right on the tone crt (mid also sweeps frequency horizontally!)
+    eqCurveDisplay_.setTooltip("live phosphor spectrum + interactive eq curve - drag low/mid/high up/down, and drag mid left/right to sweep frequency.");
     eqCurveDisplay_.onBandDragged = [this](int bandIdx, float newDb) {
         const char* id = (bandIdx == 0) ? params::kToneLowDb
                        : (bandIdx == 1) ? params::kToneMidDb
                                         : params::kToneHighDb;
         if (auto* p = processor_.getAPVTS().getParameter(id))
             p->setValueNotifyingHost(p->convertTo0to1(newDb));
+    };
+    eqCurveDisplay_.onMidFreqDragged = [this](float newMidHz) {
+        if (auto* p = processor_.getAPVTS().getParameter(params::kToneMidHz))
+            p->setValueNotifyingHost(p->convertTo0to1(newMidHz));
     };
 
     // Module combo boxes (all lowercase menlo)
@@ -292,7 +314,26 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     spOutCombo_ = makeCombo(params::kSp1200OutMode, { "out 1-2", "out 3-6", "out 7-8" });
     satModelCombo_ = makeCombo(params::kSatModel, { "tube", "transformer", "transistor", "console" });
     tonePlaceCombo_ = makeCombo(params::kTonePlacement, { "pre", "post", "split" });
+    dynRatioCombo_ = makeCombo(params::kDynRatio, { "2:1", "4:1", "8:1", "smash" });
     movNoiseFlavorCombo_ = makeCombo(params::kMovNoiseFlavor, { "tape hiss", "vinyl crackle", "crate dust", "amp hum" });
+
+    dynRatioCombo_.box->setTooltip("compressor ratio: 2:1 gentle bus glue, 4:1 hip-hop punch, 8:1 tight squeeze, or 14:1 smash.");
+    dynScHpfBtn_.setTooltip("cycles internal sidechain high-pass filter (off, 90 hz, 180 hz) so booming 808s don't pump your snare.");
+    dynScHpfBtn_.onClick = [this] {
+        if (auto* p = processor_.getAPVTS().getParameter(params::kDynScHpf))
+        {
+            const int cur = juce::jlimit(0, 2, static_cast<int>(std::lround(p->convertFrom0to1(p->getValue()))));
+            const int next = (cur + 1) % 3;
+            p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(next)));
+            updateDynScHpfButton();
+        }
+    };
+    updateDynScHpfButton();
+
+    dynExtScBtn_.setComponentID("greenPill");
+    dynExtScBtn_.setTooltip("keys the dynamics compressor from your daw's external sidechain bus (great for ducking sample loops around a kick).");
+    dynExtScAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, params::kDynExtSc, dynExtScBtn_);
+    addAndMakeVisible(dynExtScBtn_);
 
     tapePersCombo_.box->setTooltip("selects tape machine voicing: clean studio, warm vintage, or thick saturated tape.");
     tapeSpeedCombo_.box->setTooltip("sets tape speed (7.5 ips has stronger low bump and softer highs; 30 ips is cleaner).");
@@ -327,23 +368,25 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     makeKnob(params::kSatOdd, "odd").slider->setTooltip("boosts odd-order harmonics for punch, grit, and aggressive edge.");
     makeKnob(params::kSatMix, "mix").slider->setTooltip("parallel dry/wet blend for the saturation module.");
 
-    // tone [17..23]
+    // tone [17..25]
     makeKnob(params::kToneLowDb, "low").slider->setTooltip("low-band shelving eq gain (-12 to +12 db).");
     makeKnob(params::kToneMidDb, "mid").slider->setTooltip("mid-band peaking eq gain (-12 to +12 db).");
     makeKnob(params::kToneHighDb, "high").slider->setTooltip("high-band shelving eq gain (-12 to +12 db).");
-    makeKnob(params::kToneHpfHz, "hpf", true).slider->setTooltip("high-pass filter cutoff to clear rumble and low-end mud.");
-    makeKnob(params::kToneLpfHz, "lpf", true).slider->setTooltip("low-pass filter cutoff for warm, dark vintage roll-off.");
-    makeKnob(params::kToneLowEmph, "lo emph").slider->setTooltip("adds extra resonant low-frequency vintage weight.");
+    makeKnob(params::kToneHpfHz, "hpf").slider->setTooltip("high-pass filter cutoff (20 hz to 2 khz) to clear rumble and low-end mud.");
+    makeKnob(params::kToneLpfHz, "lpf").slider->setTooltip("low-pass filter cutoff (200 hz to 20 khz) for warm roll-off or bass isolation.");
+    makeKnob(params::kToneLpfRes, "res").slider->setTooltip("lpf resonance (q): adds classic mpc/s950 resonant low-pass bump around cutoff.");
+    makeKnob(params::kToneMidHz, "mid hz").slider->setTooltip("sweepable mid frequency (200 hz to 4.5 khz) - also draggable horizontally on the crt.");
+    makeKnob(params::kToneLowEmph, "lo emph").slider->setTooltip("adds extra resonant low-frequency vintage weight around 65 hz.");
     makeKnob(params::kToneHfSoften, "hf soft").slider->setTooltip("gently rounds off harsh digital highs without sounding muffled.");
 
-    // dynamics [24..28]
-    makeKnob(params::kDynComp, "comp").slider->setTooltip("increases compression depth and punchy transient glue.");
+    // dynamics [26..30]
+    makeKnob(params::kDynComp, "comp").slider->setTooltip("lowers threshold (-2 to -34 db) independently of ratio for punchy glue.");
     makeKnob(params::kDynAttackMs, "attack", true).slider->setTooltip("how fast compression catches transients (slower lets drums snap).");
     makeKnob(params::kDynReleaseMs, "release", true).slider->setTooltip("how fast compression recovers between hits.");
     makeKnob(params::kDynDensity, "density").slider->setTooltip("adds soft upward body and thick harmonic glue.");
     makeKnob(params::kDynMix, "mix").slider->setTooltip("parallel dry/wet blend for new york-style drum compression.");
 
-    // movement [29..35]
+    // movement [31..37]
     makeKnob(params::kMovWow, "wow").slider->setTooltip("slow, nostalgic turntable/tape pitch drift (kept mono-tight by default).");
     makeKnob(params::kMovFlutter, "flut").slider->setTooltip("faster mechanical tape capstan pitch wobble.");
     makeKnob(params::kMovDrift, "drift").slider->setTooltip("subtle, irregular slow analog pitch wandering.");
@@ -460,6 +503,24 @@ void CratewarmerAudioProcessorEditor::updateHqButton()
         hqBtn_.setButtonText("hq 4x");
         hqBtn_.setToggleState(true, juce::dontSendNotification);
     }
+}
+
+void CratewarmerAudioProcessorEditor::updateFxSyncButton()
+{
+    const int mode = juce::jlimit(
+        0, 4, static_cast<int>(std::lround(processor_.getAPVTS().getRawParameterValue(params::kFxSync)->load())));
+    static constexpr const char* kLabels[5] = { "free", "1/16", "1/8", "1/8d", "1/4" };
+    fxSyncBtn_.setButtonText(kLabels[mode]);
+    fxSyncBtn_.setToggleState(mode > 0, juce::dontSendNotification);
+}
+
+void CratewarmerAudioProcessorEditor::updateDynScHpfButton()
+{
+    const int mode = juce::jlimit(
+        0, 2, static_cast<int>(std::lround(processor_.getAPVTS().getRawParameterValue(params::kDynScHpf)->load())));
+    static constexpr const char* kLabels[3] = { "sc off", "sc 90", "sc 180" };
+    dynScHpfBtn_.setButtonText(kLabels[mode]);
+    dynScHpfBtn_.setToggleState(mode > 0, juce::dontSendNotification);
 }
 
 void CratewarmerAudioProcessorEditor::updateStereoModeButton()
@@ -617,6 +678,8 @@ void CratewarmerAudioProcessorEditor::timerCallback()
                                   softClipOn);
     updateStereoModeButton();
     updateHqButton();
+    updateFxSyncButton();
+    updateDynScHpfButton();
     processor_.syncHostLatency();
 
     if (!dragActive_)
@@ -657,9 +720,13 @@ void CratewarmerAudioProcessorEditor::timerCallback()
     setGroupAlpha(0, 7, moduleEnabledState_[0]);
     setGroupAlpha(7, 5, moduleEnabledState_[1]);
     setGroupAlpha(12, 5, moduleEnabledState_[2]);
-    setGroupAlpha(17, 7, moduleEnabledState_[3]);
-    setGroupAlpha(24, 5, moduleEnabledState_[4]);
-    setGroupAlpha(29, 7, moduleEnabledState_[5]);
+    setGroupAlpha(17, 9, moduleEnabledState_[3]);
+    setGroupAlpha(26, 5, moduleEnabledState_[4]);
+    setGroupAlpha(31, 7, moduleEnabledState_[5]);
+    const float dynAlpha = moduleEnabledState_[4] ? 1.0f : 0.42f;
+    dynRatioCombo_.box->setAlpha(dynAlpha);
+    dynScHpfBtn_.setAlpha(dynAlpha);
+    dynExtScBtn_.setAlpha(dynAlpha);
 
     const int tapeSpeedIdx = static_cast<int>(std::lround(apvts.getRawParameterValue(params::kTapeSpeed)->load()));
     const float reelSpeed = (tapeSpeedIdx == 0) ? 0.65f : (tapeSpeedIdx == 2 ? 1.65f : 1.0f);
@@ -689,9 +756,11 @@ void CratewarmerAudioProcessorEditor::timerCallback()
     eqCurveDisplay_.updateSpectrum(toneSpecScratch_, std::max(8000.0, processor_.getSampleRate()));
     eqCurveDisplay_.setState(apvts.getRawParameterValue(params::kToneLowDb)->load(),
                              apvts.getRawParameterValue(params::kToneMidDb)->load(),
+                             apvts.getRawParameterValue(params::kToneMidHz)->load(),
                              apvts.getRawParameterValue(params::kToneHighDb)->load(),
                              apvts.getRawParameterValue(params::kToneHpfHz)->load(),
                              apvts.getRawParameterValue(params::kToneLpfHz)->load(),
+                             apvts.getRawParameterValue(params::kToneLpfRes)->load(),
                              moduleEnabledState_[3]);
 
     grMeter_.setState(meters.grDb, moduleEnabledState_[4]);
@@ -919,50 +988,55 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
         placeKnob(*moduleKnobs_[16], x + 102, dispY + 190, 46, 62);// mix
     }
 
-    // 3 — tone [17..23]
+    // 3 — tone [17..25] (3x3 clean grid: low/mid/high, hpf/lpf/res, mid hz/lo emph/hf soft)
     {
         const int x = colX(3) + 10;
         eqCurveDisplay_.setBounds(x, dispY, innerW, dispH);
         tonePlaceCombo_.box->setBounds(x, dispY + 64, innerW, 22);
 
-        placeKnob(*moduleKnobs_[17], x, dispY + 94, 46, 60);       // low
-        placeKnob(*moduleKnobs_[18], x + 51, dispY + 94, 46, 60);  // mid
-        placeKnob(*moduleKnobs_[19], x + 102, dispY + 94, 46, 60); // high
+        placeKnob(*moduleKnobs_[17], x, dispY + 92, 46, 60);        // low
+        placeKnob(*moduleKnobs_[18], x + 51, dispY + 92, 46, 60);   // mid
+        placeKnob(*moduleKnobs_[19], x + 102, dispY + 92, 46, 60);  // high
 
-        placeKnob(*moduleKnobs_[20], x + 2, dispY + 164, 68, 62);  // hpf
-        placeKnob(*moduleKnobs_[21], x + 78, dispY + 164, 68, 62); // lpf
+        placeKnob(*moduleKnobs_[20], x, dispY + 158, 46, 60);       // hpf
+        placeKnob(*moduleKnobs_[21], x + 51, dispY + 158, 46, 60);  // lpf
+        placeKnob(*moduleKnobs_[22], x + 102, dispY + 158, 46, 60); // res (Q)
 
-        placeKnob(*moduleKnobs_[22], x + 8, dispY + 234, 60, 56);  // lo emph
-        placeKnob(*moduleKnobs_[23], x + 80, dispY + 234, 60, 56); // hf soft
+        placeKnob(*moduleKnobs_[23], x, dispY + 224, 46, 60);       // mid hz
+        placeKnob(*moduleKnobs_[24], x + 51, dispY + 224, 46, 60);  // lo emph
+        placeKnob(*moduleKnobs_[25], x + 102, dispY + 224, 46, 60); // hf soft
     }
 
-    // 4 — dynamics [24..28]
+    // 4 — dynamics [26..30] + ratio / sc hpf / ext sidechain
     {
         const int x = colX(4) + 10;
-        grMeter_.setBounds(x, dispY, innerW, dispH + 8);
+        grMeter_.setBounds(x, dispY, innerW, dispH);
+        dynRatioCombo_.box->setBounds(x, dispY + 63, 54, 21);
+        dynScHpfBtn_.setBounds(x + 57, dispY + 63, 49, 21);
+        dynExtScBtn_.setBounds(x + 109, dispY + 63, 39, 21);
 
-        placeKnob(*moduleKnobs_[24], x + 43, dispY + 78, 62, 62);  // comp
-        placeKnob(*moduleKnobs_[25], x + 2, dispY + 148, 68, 64);  // attack
-        placeKnob(*moduleKnobs_[26], x + 78, dispY + 148, 68, 64); // release
-        placeKnob(*moduleKnobs_[27], x + 8, dispY + 224, 60, 60);  // density
-        placeKnob(*moduleKnobs_[28], x + 80, dispY + 224, 60, 60); // mix
+        placeKnob(*moduleKnobs_[26], x + 43, dispY + 90, 62, 58);  // comp
+        placeKnob(*moduleKnobs_[27], x + 2, dispY + 153, 68, 62);  // attack
+        placeKnob(*moduleKnobs_[28], x + 78, dispY + 153, 68, 62); // release
+        placeKnob(*moduleKnobs_[29], x + 8, dispY + 222, 60, 58);  // density
+        placeKnob(*moduleKnobs_[30], x + 80, dispY + 222, 60, 58); // mix
     }
 
-    // 5 — movement [29..35] + vintage noise flavor selector
+    // 5 — movement [31..37] + vintage noise flavor selector
     {
         const int x = colX(5) + 10;
         movementWaveDisplay_.setBounds(x, dispY, innerW, dispH);
         movNoiseFlavorCombo_.box->setBounds(x, dispY + 64, innerW, 21);
 
-        placeKnob(*moduleKnobs_[29], x, dispY + 92, 46, 56);       // wow
-        placeKnob(*moduleKnobs_[30], x + 51, dispY + 92, 46, 56);  // flut
-        placeKnob(*moduleKnobs_[31], x + 102, dispY + 92, 46, 56); // drift
+        placeKnob(*moduleKnobs_[31], x, dispY + 92, 46, 56);       // wow
+        placeKnob(*moduleKnobs_[32], x + 51, dispY + 92, 46, 56);  // flut
+        placeKnob(*moduleKnobs_[33], x + 102, dispY + 92, 46, 56); // drift
 
-        placeKnob(*moduleKnobs_[32], x + 6, dispY + 156, 62, 58);  // noise
-        placeKnob(*moduleKnobs_[33], x + 80, dispY + 156, 62, 58); // jitter
+        placeKnob(*moduleKnobs_[34], x + 6, dispY + 156, 62, 58);  // noise
+        placeKnob(*moduleKnobs_[35], x + 80, dispY + 156, 62, 58); // jitter
 
-        placeKnob(*moduleKnobs_[34], x + 6, dispY + 220, 62, 60);  // width
-        placeKnob(*moduleKnobs_[35], x + 78, dispY + 220, 68, 68); // seed
+        placeKnob(*moduleKnobs_[36], x + 6, dispY + 220, 62, 60);  // width
+        placeKnob(*moduleKnobs_[37], x + 78, dispY + 220, 68, 68); // seed
     }
 }
 
@@ -1004,11 +1078,12 @@ void CratewarmerAudioProcessorEditor::resized()
     }
 
     fxDeckBounds_ = { 156.0f, 484.0f, 520.0f, 70.0f };
-    const int fxStartX = 202;
-    const int fxStep = 117;
+    fxSyncBtn_.setBounds(166, 509, 44, 24);
+    const int fxStartX = 220;
+    const int fxStep = 112;
     for (size_t i = 0; i < 4; ++i)
     {
-        const int cx = fxStartX + static_cast<int>(i) * fxStep + 56;
+        const int cx = fxStartX + static_cast<int>(i) * fxStep + 52;
         topSliders_[i + 6]->setBounds(cx - 30, 488, 60, 48);
         topLabels_[i + 6]->setBounds(cx - 36, 536, 72, 12);
     }

@@ -12,6 +12,7 @@ inline constexpr const char* kAutoGain = "auto_gain";
 inline constexpr const char* kSoftClip = "soft_clip";
 inline constexpr const char* kStereoMode = "stereo_mode";
 inline constexpr const char* kHqMode = "hq_mode";
+inline constexpr const char* kFxSync = "fx_sync";
 
 // Global Post-Chain Controls (independent of module power switches!)
 inline constexpr const char* kMacroTexture = "macro_texture";
@@ -61,15 +62,20 @@ inline constexpr const char* kToneEnabled = "tone_enabled";
 inline constexpr const char* kTonePlacement = "tone_placement";
 inline constexpr const char* kToneLowDb = "tone_low_db";
 inline constexpr const char* kToneMidDb = "tone_mid_db";
+inline constexpr const char* kToneMidHz = "tone_mid_hz";
 inline constexpr const char* kToneHighDb = "tone_high_db";
 inline constexpr const char* kToneHpfHz = "tone_hpf_hz";
 inline constexpr const char* kToneLpfHz = "tone_lpf_hz";
+inline constexpr const char* kToneLpfRes = "tone_lpf_res";
 inline constexpr const char* kToneLowEmph = "tone_low_emph";
 inline constexpr const char* kToneHfSoften = "tone_hf_soften";
 
 // Module 05 — Dynamics
 inline constexpr const char* kDynEnabled = "dyn_enabled";
 inline constexpr const char* kDynComp = "dyn_comp";
+inline constexpr const char* kDynRatio = "dyn_ratio";
+inline constexpr const char* kDynScHpf = "dyn_sc_hpf";
+inline constexpr const char* kDynExtSc = "dyn_ext_sc";
 inline constexpr const char* kDynAttackMs = "dyn_attack_ms";
 inline constexpr const char* kDynReleaseMs = "dyn_release_ms";
 inline constexpr const char* kDynDensity = "dyn_density";

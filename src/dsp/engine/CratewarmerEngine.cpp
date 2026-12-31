@@ -199,6 +199,8 @@ void CratewarmerEngine::setParams(const Params& params) noexcept
     post.tone = params.macros.tone;
     post.seed = params.movement.seed;
     post.hqMode = params.hqMode;
+    post.syncMode = params.fxSync;
+    post.hostBpm = params.hostBpm;
     globalPost_.setParams(post);
 }
 
@@ -216,7 +218,12 @@ void CratewarmerEngine::copyToneSpectrumBuffer(std::array<float, kSpecSize>& out
         out[i] = toneSpecRing_[(w + i) & (kSpecSize - 1)];
 }
 
-void CratewarmerEngine::processSlot(ModuleSlot slot, std::array<float, 2>& frame, int numChannels) noexcept
+void CratewarmerEngine::processSlot(ModuleSlot slot,
+                                    std::array<float, 2>& frame,
+                                    int numChannels,
+                                    const float* const* sidechainData,
+                                    int sidechainChannels,
+                                    int sampleIndex) noexcept
 {
     switch (slot)
     {
@@ -270,7 +277,13 @@ void CratewarmerEngine::processSlot(ModuleSlot slot, std::array<float, 2>& frame
         case ModuleSlot::Dynamics:
         {
             float* ptrs[2] = { &frame[0], &frame[1] };
-            dynamics_.processFrame(ptrs, numChannels, 0);
+            const float* scSamplePtrs[2] = {
+                (sidechainData != nullptr && sidechainChannels > 0 && sidechainData[0] != nullptr) ? &sidechainData[0][sampleIndex] : nullptr,
+                (sidechainData != nullptr && sidechainChannels > 1 && sidechainData[1] != nullptr) ? &sidechainData[1][sampleIndex] : nullptr
+            };
+            dynamics_.processFrame(ptrs, numChannels, 0,
+                                   (sidechainChannels > 0 ? scSamplePtrs : nullptr),
+                                   sidechainChannels);
             break;
         }
         case ModuleSlot::Movement:
@@ -282,7 +295,11 @@ void CratewarmerEngine::processSlot(ModuleSlot slot, std::array<float, 2>& frame
     }
 }
 
-void CratewarmerEngine::process(float* const* channelData, int numChannels, int numSamples) noexcept
+void CratewarmerEngine::process(float* const* channelData,
+                                int numChannels,
+                                int numSamples,
+                                const float* const* sidechainData,
+                                int sidechainChannels) noexcept
 {
     if (!prepared_ || channelData == nullptr || numChannels <= 0 || numSamples <= 0)
         return;
@@ -351,7 +368,8 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
         }
 
         for (int slotId : order)
-            processSlot(static_cast<ModuleSlot>(slotId), wetSamples, channelsToProcess);
+            processSlot(static_cast<ModuleSlot>(slotId), wetSamples, channelsToProcess,
+                        sidechainData, sidechainChannels, sample);
 
         // Always-active independent post-chain global coloration & creative FX stage!
         globalPost_.processFrame(wetSamples, channelsToProcess);

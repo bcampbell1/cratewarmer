@@ -44,7 +44,8 @@ bool decodeOrder(const juce::String& text, std::array<int, 6>& outOrder)
 CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
-                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
+                         .withOutput("Output", juce::AudioChannelSet::stereo(), true)
+                         .withInput("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts_(*this, nullptr, "CRATEWARMER_STATE", createParameterLayout()),
       presetManager_(apvts_)
 {
@@ -57,6 +58,7 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     softClipParam_ = apvts_.getRawParameterValue(params::kSoftClip);
     stereoModeParam_ = apvts_.getRawParameterValue(params::kStereoMode);
     hqModeParam_ = apvts_.getRawParameterValue(params::kHqMode);
+    fxSyncParam_ = apvts_.getRawParameterValue(params::kFxSync);
 
     macroTextureParam_ = apvts_.getRawParameterValue(params::kMacroTexture);
     macroWarmthParam_ = apvts_.getRawParameterValue(params::kMacroWarmth);
@@ -101,14 +103,19 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     tonePlacementParam_ = apvts_.getRawParameterValue(params::kTonePlacement);
     toneLowDbParam_ = apvts_.getRawParameterValue(params::kToneLowDb);
     toneMidDbParam_ = apvts_.getRawParameterValue(params::kToneMidDb);
+    toneMidHzParam_ = apvts_.getRawParameterValue(params::kToneMidHz);
     toneHighDbParam_ = apvts_.getRawParameterValue(params::kToneHighDb);
     toneHpfHzParam_ = apvts_.getRawParameterValue(params::kToneHpfHz);
     toneLpfHzParam_ = apvts_.getRawParameterValue(params::kToneLpfHz);
+    toneLpfResParam_ = apvts_.getRawParameterValue(params::kToneLpfRes);
     toneLowEmphParam_ = apvts_.getRawParameterValue(params::kToneLowEmph);
     toneHfSoftenParam_ = apvts_.getRawParameterValue(params::kToneHfSoften);
 
     dynEnabledParam_ = apvts_.getRawParameterValue(params::kDynEnabled);
     dynCompParam_ = apvts_.getRawParameterValue(params::kDynComp);
+    dynRatioParam_ = apvts_.getRawParameterValue(params::kDynRatio);
+    dynScHpfParam_ = apvts_.getRawParameterValue(params::kDynScHpf);
+    dynExtScParam_ = apvts_.getRawParameterValue(params::kDynExtSc);
     dynAttackMsParam_ = apvts_.getRawParameterValue(params::kDynAttackMs);
     dynReleaseMsParam_ = apvts_.getRawParameterValue(params::kDynReleaseMs);
     dynDensityParam_ = apvts_.getRawParameterValue(params::kDynDensity);
@@ -146,6 +153,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
                                 : (juce::String(static_cast<int>(std::lround(value))) + " hz");
     };
     auto msFormat = [](float value, int) { return juce::String(value, 1) + " ms"; };
+    auto ringFormat = [](float value, int) {
+        if (value <= 0.001f)
+            return juce::String("off");
+        const double hz = 8.0 * std::pow(110.0, static_cast<double>(value));
+        const int midi = static_cast<int>(std::lround(69.0 + 12.0 * std::log2(hz / 440.0)));
+        static constexpr const char* kNotes[12] = { "c", "c#", "d", "d#", "e", "f", "f#", "g", "g#", "a", "a#", "b" };
+        const int noteIdx = ((midi % 12) + 12) % 12;
+        const int octave = (midi / 12) - 1;
+        const juce::String hzTxt = hz >= 100.0 ? juce::String(static_cast<int>(std::lround(hz))) : juce::String(hz, 1);
+        if (midi >= 12 && midi <= 108)
+            return hzTxt + " hz (" + kNotes[noteIdx] + juce::String(octave) + ")";
+        return hzTxt + " hz";
+    };
 
     auto pctParam = [&](const char* id, const char* name, float def) {
         return std::make_unique<juce::AudioParameterFloat>(
@@ -185,13 +205,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kHqMode, 1 }, "HQ Oversampling",
         juce::StringArray{ "1x", "2x", "4x" }, 0));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kFxSync, 1 }, "FX Tempo Sync",
+        juce::StringArray{ "Free", "1/16", "1/8", "1/8d", "1/4" }, 0));
 
     // Global Post-Chain Controls (independent of module power switches; clean/neutral by default!)
     layout.push_back(pctParam(params::kMacroTexture, "Texture", 0.50f));
     layout.push_back(pctParam(params::kMacroWarmth, "Warmth", 0.0f));
     layout.push_back(pctParam(params::kMacroCrunch, "Crunch", 0.0f));
     layout.push_back(pctParam(params::kMacroGhost, "Ghost", 0.0f));
-    layout.push_back(pctParam(params::kMacroRing, "Ring", 0.0f));
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kMacroRing, 1 }, "Ring",
+        juce::NormalisableRange<float>{ 0.0f, 1.0f, 0.001f }, 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(ringFormat)));
     layout.push_back(pctParam(params::kMacroWarp, "Warp", 0.0f));
     layout.push_back(pctParam(params::kMacroSub, "Sub", 0.0f));
     layout.push_back(pctParam(params::kMacroWeight, "Weight", 0.0f));
@@ -261,6 +287,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
         juce::ParameterID{ params::kToneMidDb, 1 }, "Tone Mid",
         juce::NormalisableRange<float>{ -12.0f, 12.0f, 0.1f }, 0.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(eqDbFormat)));
+    juce::NormalisableRange<float> midHzRange{ 200.0f, 4500.0f, 1.0f };
+    midHzRange.setSkewForCentre(950.0f);
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kToneMidHz, 1 }, "Tone Mid Freq", midHzRange, 950.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(hzFormat)));
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ params::kToneHighDb, 1 }, "Tone High",
         juce::NormalisableRange<float>{ -12.0f, 12.0f, 0.1f }, 0.0f,
@@ -270,17 +301,26 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ params::kToneHpfHz, 1 }, "Tone HPF", hpfRange, 20.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(hzFormat)));
-    juce::NormalisableRange<float> lpfRange{ 800.0f, 20000.0f, 10.0f };
-    lpfRange.setSkewForCentre(6500.0f);
+    juce::NormalisableRange<float> lpfRange{ 200.0f, 20000.0f, 10.0f };
+    lpfRange.setSkewForCentre(3800.0f);
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ params::kToneLpfHz, 1 }, "Tone LPF", lpfRange, 20000.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(hzFormat)));
+    layout.push_back(pctParam(params::kToneLpfRes, "Tone LPF Res", 0.0f));
     layout.push_back(pctParam(params::kToneLowEmph, "Tone Low Emph", 0.0f));
     layout.push_back(pctParam(params::kToneHfSoften, "Tone HF Soften", 0.0f));
 
     // Module 05 — Dynamics (OFF on initial load)
     layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kDynEnabled, 1 }, "Dynamics On", false));
     layout.push_back(pctParam(params::kDynComp, "Comp", 0.20f));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kDynRatio, 1 }, "Ratio",
+        juce::StringArray{ "2:1", "4:1", "8:1", "Smash" }, 1));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kDynScHpf, 1 }, "Sidechain HPF",
+        juce::StringArray{ "Off", "90 Hz", "180 Hz" }, 1));
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID{ params::kDynExtSc, 1 }, "External Sidechain", false));
     juce::NormalisableRange<float> attRange{ 0.5f, 100.0f, 0.1f };
     attRange.setSkewForCentre(15.0f);
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -341,10 +381,19 @@ bool CratewarmerAudioProcessor::isBusesLayoutSupported(const BusesLayout& layout
 {
     const auto mainIn = layouts.getMainInputChannelSet();
     const auto mainOut = layouts.getMainOutputChannelSet();
-    if (mainIn != mainOut)
+    if (mainIn.isDisabled() || mainIn != mainOut)
         return false;
-    return mainOut == juce::AudioChannelSet::mono()
-        || mainOut == juce::AudioChannelSet::stereo();
+    if (mainOut != juce::AudioChannelSet::mono() && mainOut != juce::AudioChannelSet::stereo())
+        return false;
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto scIn = layouts.getChannelSet(true, 1);
+        if (!scIn.isDisabled()
+            && scIn != juce::AudioChannelSet::mono()
+            && scIn != juce::AudioChannelSet::stereo())
+            return false;
+    }
+    return true;
 }
 
 void CratewarmerAudioProcessor::syncEngineParams() noexcept
@@ -364,6 +413,9 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(stereoModeParam_, 0.0f)))));
     p.hqMode = static_cast<dsp::HqMode>(
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(hqModeParam_, 0.0f)))));
+    p.fxSync = static_cast<dsp::FxSyncMode>(
+        juce::jlimit(0, 4, static_cast<int>(std::lround(loadParam(fxSyncParam_, 0.0f)))));
+    p.hostBpm = hostBpm_;
 
     p.macros.texture = loadParam(macroTextureParam_, 0.50f);
     p.macros.warmth = loadParam(macroWarmthParam_, 0.0f);
@@ -415,14 +467,21 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(tonePlacementParam_, 2.0f)))));
     p.tone.lowDb = loadParam(toneLowDbParam_, 0.0f);
     p.tone.midDb = loadParam(toneMidDbParam_, 0.0f);
+    p.tone.midHz = loadParam(toneMidHzParam_, 950.0f);
     p.tone.highDb = loadParam(toneHighDbParam_, 0.0f);
     p.tone.hpfHz = loadParam(toneHpfHzParam_, 20.0f);
     p.tone.lpfHz = loadParam(toneLpfHzParam_, 20000.0f);
+    p.tone.lpfRes = loadParam(toneLpfResParam_, 0.0f);
     p.tone.lowEmph = loadParam(toneLowEmphParam_, 0.0f);
     p.tone.hfSoften = loadParam(toneHfSoftenParam_, 0.0f);
 
     p.dynamics.enabled = loadParam(dynEnabledParam_, 0.0f) >= 0.5f;
     p.dynamics.comp = loadParam(dynCompParam_, 0.20f);
+    p.dynamics.ratio = static_cast<dsp::DynRatio>(
+        juce::jlimit(0, 3, static_cast<int>(std::lround(loadParam(dynRatioParam_, 1.0f)))));
+    p.dynamics.scHpf = static_cast<dsp::DynScHpf>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(dynScHpfParam_, 1.0f)))));
+    p.dynamics.extSidechain = loadParam(dynExtScParam_, 0.0f) >= 0.5f;
     p.dynamics.attackMs = loadParam(dynAttackMsParam_, 12.0f);
     p.dynamics.releaseMs = loadParam(dynReleaseMsParam_, 120.0f);
     p.dynamics.density = loadParam(dynDensityParam_, 0.25f);
@@ -449,15 +508,36 @@ void CratewarmerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
     juce::ignoreUnused(midiMessages);
     juce::ScopedNoDenormals noDenormals;
 
-    const int totalNumInputChannels = getTotalNumInputChannels();
-    const int totalNumOutputChannels = getTotalNumOutputChannels();
+    if (auto* ph = getPlayHead())
+    {
+        if (const auto pos = ph->getPosition())
+        {
+            if (const auto bpm = pos->getBpm())
+                hostBpm_ = juce::jlimit(40.0, 240.0, *bpm);
+        }
+    }
+
+    auto mainBus = getBusBuffer(buffer, false, 0);
+    const int numMainChannels = mainBus.getNumChannels();
     const int numSamples = buffer.getNumSamples();
 
-    for (int ch = totalNumInputChannels; ch < totalNumOutputChannels; ++ch)
-        buffer.clear(ch, 0, numSamples);
+    const int mainInCh = getBusBuffer(buffer, true, 0).getNumChannels();
+    for (int ch = mainInCh; ch < numMainChannels; ++ch)
+        mainBus.clear(ch, 0, numSamples);
+
+    const float* scPtrs[2] = { nullptr, nullptr };
+    int scChannels = 0;
+    if (getBusCount(true) > 1 && getBus(true, 1)->isEnabled())
+    {
+        auto scBus = getBusBuffer(buffer, true, 1);
+        scChannels = juce::jlimit(0, kMaxSupportedChannels, scBus.getNumChannels());
+        for (int ch = 0; ch < scChannels; ++ch)
+            scPtrs[ch] = scBus.getReadPointer(ch);
+    }
 
     syncEngineParams();
-    engine_.process(buffer.getArrayOfWritePointers(), totalNumOutputChannels, numSamples);
+    engine_.process(mainBus.getArrayOfWritePointers(), numMainChannels, numSamples,
+                    (scChannels > 0 ? scPtrs : nullptr), scChannels);
 }
 
 juce::AudioProcessorEditor* CratewarmerAudioProcessor::createEditor()

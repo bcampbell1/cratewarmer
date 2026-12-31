@@ -9,10 +9,28 @@
 
 namespace cratewarmer::dsp
 {
+enum class DynRatio
+{
+    R2_1 = 0,  // Gentle 2:1 mix-bus glue
+    R4_1 = 1,  // Classic 4:1 hip-hop bus punch
+    R8_1 = 2,  // Aggressive 8:1 boom-bap drum squash
+    Smash = 3  // 14:1 all-buttons-style drum smash
+};
+
+enum class DynScHpf
+{
+    Off = 0,   // Full-range sidechain detector
+    Hz90 = 1,  // 90 Hz HPF so sub kicks & 808s breathe
+    Hz180 = 2  // 180 Hz HPF so basslines don't pump hats/snares
+};
+
 struct DynamicsParams
 {
     bool enabled = true;
-    float comp = 0.25f;       // 0 .. 1 (controls threshold & ratio smoothly)
+    float comp = 0.25f;       // 0 .. 1 (threshold -2 .. -34 dB)
+    DynRatio ratio = DynRatio::R4_1;
+    DynScHpf scHpf = DynScHpf::Hz90;
+    bool extSidechain = false;
     float attackMs = 12.0f;   // 0.5 .. 100 ms
     float releaseMs = 120.0f; // 20 .. 800 ms
     float density = 0.30f;    // 0 .. 1 (soft knee glue + subtle transient rounding)
@@ -35,7 +53,11 @@ public:
     void setParams(const DynamicsParams& params) noexcept;
 
     /** Processes one stereo/mono frame in-place so sidechain remains stereo-linked. */
-    void processFrame(float* const* channelData, int numChannels, int sampleIndex) noexcept;
+    void processFrame(float* const* channelData,
+                      int numChannels,
+                      int sampleIndex,
+                      const float* const* sidechainData = nullptr,
+                      int sidechainChannels = 0) noexcept;
 
     [[nodiscard]] float getGainReductionDb() const noexcept
     {
