@@ -147,7 +147,7 @@ CHONKBOX/
 - **CMake Integration:** Use `juce_add_plugin(CHONKBOX ...)` with `FORMATS VST3 AU` (plus optional `Standalone` for rapid development debugging). Set `IS_SYNTH FALSE`, `NEEDS_MIDI_INPUT FALSE`, `NEEDS_MIDI_OUTPUT FALSE`, `IS_MIDI_EFFECT FALSE`, `COPY_PLUGIN_AFTER_BUILD FALSE` (explicit install script/option so builds stay inside the project unless installing for Ableton testing).
 - **C++ Standard:** C++20 (`CMAKE_CXX_STANDARD 20`, required for clean modern DSP utilities; JUCE 8 minimum is C++17).
 - **JUCE Licensing Decision:** Personal use and non-commercial sharing with friends (proceeding under **JUCE 8 GPLv3**; if distributing binaries, keep corresponding source available per GPLv3). Any future commercial distribution requires separate owner review and licensing.
-- **Plugin Identifiers:** Manufacturer Code `Chnk`, Plugin Code `Chbx`, Bundle ID `com.chonkbox.audio.chonkbox`, `CMAKE_OSX_DEPLOYMENT_TARGET "13.0"`, native `arm64` first.
+- **Plugin Identifiers:** Manufacturer Code `Chnk`, Plugin Code `Chbx`, Bundle ID `com.chonkbox.audio.chonkbox`, `CMAKE_OSX_DEPLOYMENT_TARGET "13.0"`, Universal Binary (`arm64;x86_64`) for native Apple Silicon, Rosetta hosts, and Intel Macs.
 - **VST3 SDK Licensing:** Note that Steinberg transitioned VST 3.8 SDK (October 2025) to the permissive **MIT License**, eliminating previous VST3 proprietary signing/copyleft friction (see [RESEARCH.md](file:///Users/bcampbellcraven/Development/CHONKBOX/docs/RESEARCH.md)).
 - **Dependencies Policy:** Keep third-party dependencies minimal — JUCE 8 (core/audio/gui/dsp) and Catch2 v3 (tests only). Avoid bundling external DSP libraries unless license-reviewed and approved.
 

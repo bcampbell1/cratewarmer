@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.22...3.31)
 
 if(APPLE)
     set(CMAKE_OSX_DEPLOYMENT_TARGET "13.0" CACHE STRING "Minimum macOS deployment target")
-    set(CMAKE_OSX_ARCHITECTURES "arm64" CACHE STRING "Target macOS architecture")
+    set(CMAKE_OSX_ARCHITECTURES "arm64;x86_64" CACHE STRING "Target macOS architectures (Universal Binary)")
 endif()
 
 project(CHONKBOX VERSION 0.1.0 LANGUAGES C CXX)
@@ -97,6 +97,18 @@ target_link_libraries(CHONKBOX
     PUBLIC
         juce::juce_recommended_warning_flags
 )
+
+# Ensure AU and VST3 bundles get clean ad-hoc signatures (after manifest generation)
+if(APPLE)
+    foreach(bundle_target CHONKBOX_AU CHONKBOX_VST3)
+        if(TARGET ${bundle_target})
+            add_custom_command(TARGET ${bundle_target} POST_BUILD
+                COMMAND /usr/bin/codesign --force --sign - "$<TARGET_BUNDLE_DIR:${bundle_target}>"
+                COMMENT "Ad-hoc signing ${bundle_target}"
+                VERBATIM)
+        endif()
+    endforeach()
+endif()
 
 # ---------------------------------------------------------------------------
 # Automated tests (Catch2 v3)
