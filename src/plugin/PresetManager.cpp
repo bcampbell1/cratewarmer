@@ -147,7 +147,7 @@ void PresetManager::buildFactoryPresets()
           { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.32f }, { kTapeMix, 0.72f },
           { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 65.0f }, { kToneLpfHz, 9500.0f }, { kToneHfSoften, 0.35f },
           { kMovEnabled, 1 }, { kMovWow, 0.24f }, { kMovFlutter, 0.16f }, { kMovDrift, 0.22f }, { kMovNoise, 0.28f }, { kMovClockInstab, 0.20f }, { kMovWidth, 0.44f },
-          { kMacroWarmth, 0.24f }, { kMacroGlitch, 0.08f } }
+          { kMacroWarmth, 0.24f }, { kMacroFxMode, 3 }, { kMacroFxAmount, 0.14f } }
     });
 
     // 10. Clean Analog Glow
@@ -161,10 +161,10 @@ void PresetManager::buildFactoryPresets()
           { kMacroWarmth, 0.18f }, { kMacroTone, 0.56f } }
     });
 
-    // 11. Broken Tape Glitch
+    // 11. Haunted Tape Flip
     presets_.push_back({
-        "Broken Tape Glitch", "Destroy",
-        "Grid-locked micro-glitches • 9-bit SP crunch • heavy wobble & Transistor bite",
+        "Haunted Tape Flip", "Destroy",
+        "GHOST reverse swells • 9-bit SP crunch • heavy wobble & Transistor bite",
         true, {},
         { { kRouting, 4 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 9.0f }, { kSamplerRateHz, 14500.0f },
@@ -173,7 +173,7 @@ void PresetManager::buildFactoryPresets()
           { kSatEnabled, 1 }, { kSatModel, 2 }, { kSatDrive, 0.62f }, { kSatOdd, 0.78f }, { kSatMix, 0.72f },
           { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 150.0f }, { kToneLpfHz, 7200.0f },
           { kMovEnabled, 1 }, { kMovWow, 0.32f }, { kMovFlutter, 0.28f }, { kMovNoise, 0.22f }, { kMovClockInstab, 0.42f }, { kMovWidth, 0.45f },
-          { kMacroTexture, 0.88f }, { kMacroCrunch, 0.45f }, { kMacroGlitch, 0.55f } }
+          { kMacroTexture, 0.88f }, { kMacroCrunch, 0.45f }, { kMacroFxMode, 0 }, { kMacroFxAmount, 0.48f } }
     });
 }
 

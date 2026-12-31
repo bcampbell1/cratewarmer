@@ -29,7 +29,8 @@ struct MacroParams
     float texture = 0.50f; // 0 = Warm, 0.5 = Neutral, 1 = Grit
     float warmth = 0.0f;   // 0 = Off
     float crunch = 0.0f;   // 0 = Off
-    float glitch = 0.0f;   // 0 = Off (strictly zero-latency, grid-locked!)
+    float fxAmount = 0.0f;               // 0 = Off (zero-latency, grid-locked!)
+    PostFxMode fxMode = PostFxMode::Ghost;
     float weight = 0.0f;   // 0 = Off
     float tone = 0.50f;    // 0.5 = Flat
 };
@@ -47,8 +48,8 @@ struct MeterSnapshot
  * Main CRATEWARMER real-time DSP engine.
  *
  * - Default state is 100% clean pass-through (all 6 modules OFF, post-chain neutral).
- * - Global post-chain stage (TEXTURE, WARMTH, CRUNCH, GLITCH, WEIGHT, TONE) is ALWAYS
- *   active and completely independent of module bypasses!
+ * - Global post-chain stage (TEXTURE, WARMTH, CRUNCH, FX [GHOST/RING/WARP/SUB],
+ *   WEIGHT, TONE) is ALWAYS active and completely independent of module bypasses!
  * - Zero heap allocations in process(), zero latency.
  */
 class ChonkboxEngine

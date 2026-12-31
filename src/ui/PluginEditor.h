@@ -20,7 +20,7 @@ class ChonkboxAudioProcessor;
  * - Always uppercase "CRATEWARMER" + 3D angled milk crate logo, NO tagline.
  * - Old-school computer monospace typography throughout.
  * - Clean INIT load (all 6 modules OFF, dimmed clearly) + RESET button.
- * - Always-active independent post-chain global controls (incl. zero-latency GLITCH).
+ * - Always-active independent post-chain global controls (incl. GHOST/RING/WARP/SUB FX).
  * - Full Preset Browser overlay with category sidebar & live search.
  * - Interactive TONE EQ nodes & click-to-toggle ROUTING strip.
  */
@@ -79,10 +79,11 @@ private:
     juce::ToggleButton bypassBtn_{ "BYPASS" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt_;
 
-    // Upper independent post-chain global strip (Texture, Warmth, Crunch, Glitch, Weight, Tone, Mix)
+    // Upper independent post-chain global strip (Texture, Warmth, Crunch, FX, Weight, Tone, Mix)
     std::array<std::unique_ptr<juce::Slider>, 7> topSliders_;
     std::array<std::unique_ptr<juce::Label>, 7> topLabels_;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 7> topAtts_;
+    ComboItem fxModeCombo_;
 
     ui::VuMeterComponent vuL_{ "L" };
     ui::VuMeterComponent vuR_{ "R" };

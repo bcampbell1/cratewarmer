@@ -114,7 +114,8 @@ void ChonkboxEngine::setParams(const Params& params) noexcept
     post.texture = params.macros.texture;
     post.warmth = params.macros.warmth;
     post.crunch = params.macros.crunch;
-    post.glitch = params.macros.glitch;
+    post.fxAmount = params.macros.fxAmount;
+    post.fxMode = params.macros.fxMode;
     post.weight = params.macros.weight;
     post.tone = params.macros.tone;
     post.seed = params.movement.seed;
@@ -212,7 +213,7 @@ void ChonkboxEngine::process(float* const* channelData, int numChannels, int num
         for (int slotId : order)
             processSlot(static_cast<ModuleSlot>(slotId), wetSamples, channelsToProcess);
 
-        // Always-active independent post-chain global coloration & glitch stage!
+        // Always-active independent post-chain global coloration & creative FX stage!
         globalPost_.processFrame(wetSamples, channelsToProcess);
 
         for (int ch = 0; ch < channelsToProcess; ++ch)

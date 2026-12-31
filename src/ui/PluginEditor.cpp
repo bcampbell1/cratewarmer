@@ -98,10 +98,10 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     // Upper independent always-active post-chain global strip
     const std::array<const char*, 7> topIds{
         params::kMacroTexture, params::kMacroWarmth, params::kMacroCrunch,
-        params::kMacroGlitch, params::kMacroWeight, params::kMacroTone, params::kMix
+        params::kMacroFxAmount, params::kMacroWeight, params::kMacroTone, params::kMix
     };
     const std::array<const char*, 7> topNames{
-        "TEXTURE", "WARMTH", "CRUNCH", "GLITCH", "WEIGHT", "TONE", "MIX"
+        "TEXTURE", "WARMTH", "CRUNCH", "FX", "WEIGHT", "TONE", "MIX"
     };
     for (size_t i = 0; i < 7; ++i)
     {
@@ -115,8 +115,10 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
         topLabels_[i]->setFont(ui::makeRetroFont(i == 0 ? 10.5f : 9.2f, true));
         topAtts_[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, topIds[i], *topSliders_[i]);
         addAndMakeVisible(*topSliders_[i]);
-        addAndMakeVisible(*topLabels_[i]);
+        if (i != 3)
+            addAndMakeVisible(*topLabels_[i]);
     }
+    fxModeCombo_ = makeCombo(params::kMacroFxMode, { "GHOST", "RING", "WARP", "SUB" });
 
     // Dual analog VU meters + I/O + peak LED bar
     addAndMakeVisible(vuL_);
@@ -255,7 +257,7 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
             "CRATEWARMER — Quick Tips",
             "• Click the preset display to browse categories & search.\n"
             "• Upper strip controls are ALWAYS ACTIVE post-chain FX (even if all 6 modules are OFF).\n"
-            "• GLITCH is strictly zero-latency & grid-locked for sample chopping.\n"
+            "• FX selector (GHOST/RING/WARP/SUB) is zero-latency & grid-locked for sample chopping.\n"
             "• Click blocks in the bottom ROUTING bar to toggle modules ON/OFF.\n"
             "• Drag nodes directly on the TONE CRT graph to sculpt LOW/MID/HIGH.\n"
             "• Double-click any knob to reset it; Shift-drag for fine tuning.");
@@ -509,7 +511,10 @@ void ChonkboxAudioProcessorEditor::resized()
     {
         const int x = mStartX + static_cast<int>(i - 1) * (mW + mGap);
         topSliders_[i]->setBounds(x, 86, mW, 76);
-        topLabels_[i]->setBounds(x, 166, mW, 14);
+        if (i == 3)
+            fxModeCombo_.box->setBounds(x - 1, 165, mW + 2, 20);
+        else
+            topLabels_[i]->setBounds(x, 166, mW, 14);
     }
 
     // Metering deck (right side of upper strip)

@@ -121,16 +121,51 @@ TEST_CASE("Global post-chain controls work even when all 6 modules are OFF", "[d
     warm.macros.weight = 0.75f;
     const auto warmOut = renderEngine(warm);
 
-    ChonkboxEngine::Params glitchy = base;
-    glitchy.macros.crunch = 0.6f;
-    glitchy.macros.glitch = 0.75f;
-    const auto glitchOut = renderEngine(glitchy, 8192);
-    const auto cleanLong = renderEngine(base, 8192);
-
     REQUIRE(rmsDiff(clean, warmOut) > 0.01);
-    REQUIRE(rmsDiff(cleanLong, glitchOut) > 0.01);
-    for (float s : glitchOut)
-        REQUIRE(std::isfinite(s));
+
+    const auto cleanLong = renderEngine(base, 12000);
+    std::array<std::vector<float>, 4> modeOuts;
+    size_t mIdx = 0;
+    for (PostFxMode mode : { PostFxMode::Ghost, PostFxMode::Ring, PostFxMode::Warp, PostFxMode::Sub })
+    {
+        ChonkboxEngine::Params fxP = base;
+        fxP.macros.crunch = 0.25f;
+        fxP.macros.fxMode = mode;
+        fxP.macros.fxAmount = 0.65f;
+        modeOuts[mIdx] = renderEngine(fxP, 12000);
+
+        REQUIRE(rmsDiff(cleanLong, modeOuts[mIdx]) > 0.01);
+        for (float s : modeOuts[mIdx])
+        {
+            REQUIRE(std::isfinite(s));
+            REQUIRE(std::abs(s) < 1.5f);
+        }
+        ++mIdx;
+    }
+    REQUIRE(rmsDiff(modeOuts[0], modeOuts[1]) > 0.02);
+    REQUIRE(rmsDiff(modeOuts[1], modeOuts[2]) > 0.02);
+    REQUIRE(rmsDiff(modeOuts[2], modeOuts[3]) > 0.02);
+
+    // Verify all 4 creative FX modes keep mono center image tight (no stereo widening).
+    for (PostFxMode mode : { PostFxMode::Ghost, PostFxMode::Ring, PostFxMode::Warp, PostFxMode::Sub })
+    {
+        ChonkboxEngine engine;
+        engine.prepare(48000.0, 2048, 2);
+        ChonkboxEngine::Params fxP = base;
+        fxP.macros.fxMode = mode;
+        fxP.macros.fxAmount = 0.70f;
+        engine.setParams(fxP);
+        engine.reset();
+
+        std::vector<float> l(4096), r(4096);
+        for (size_t i = 0; i < l.size(); ++i)
+            l[i] = r[i] = 0.35f * std::sin(2.0f * std::numbers::pi_v<float> * 260.0f * static_cast<float>(i) / 48000.0f);
+        float* ptrs[] = { l.data(), r.data() };
+        engine.process(ptrs, 2, static_cast<int>(l.size()));
+
+        for (size_t i = 0; i < l.size(); ++i)
+            REQUIRE(std::abs(l[i] - r[i]) < 1.0e-5f);
+    }
 }
 
 TEST_CASE("Movement wow/flutter keeps mono center image tight at neutral width", "[dsp][movement]")

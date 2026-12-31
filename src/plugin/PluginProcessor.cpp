@@ -11,7 +11,7 @@ namespace chonkbox
 namespace
 {
 constexpr int kMaxSupportedChannels = 2;
-constexpr int kStateSchemaVersion = 5;
+constexpr int kStateSchemaVersion = 6;
 } // namespace
 
 ChonkboxAudioProcessor::ChonkboxAudioProcessor()
@@ -30,7 +30,8 @@ ChonkboxAudioProcessor::ChonkboxAudioProcessor()
     macroTextureParam_ = apvts_.getRawParameterValue(params::kMacroTexture);
     macroWarmthParam_ = apvts_.getRawParameterValue(params::kMacroWarmth);
     macroCrunchParam_ = apvts_.getRawParameterValue(params::kMacroCrunch);
-    macroGlitchParam_ = apvts_.getRawParameterValue(params::kMacroGlitch);
+    macroFxAmountParam_ = apvts_.getRawParameterValue(params::kMacroFxAmount);
+    macroFxModeParam_ = apvts_.getRawParameterValue(params::kMacroFxMode);
     macroWeightParam_ = apvts_.getRawParameterValue(params::kMacroWeight);
     macroToneParam_ = apvts_.getRawParameterValue(params::kMacroTone);
 
@@ -145,7 +146,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
     layout.push_back(pctParam(params::kMacroTexture, "Texture", 0.50f));
     layout.push_back(pctParam(params::kMacroWarmth, "Warmth", 0.0f));
     layout.push_back(pctParam(params::kMacroCrunch, "Crunch", 0.0f));
-    layout.push_back(pctParam(params::kMacroGlitch, "Glitch", 0.0f));
+    layout.push_back(pctParam(params::kMacroFxAmount, "FX Amount", 0.0f));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kMacroFxMode, 1 }, "FX Mode",
+        juce::StringArray{ "GHOST", "RING", "WARP", "SUB" }, 0));
     layout.push_back(pctParam(params::kMacroWeight, "Weight", 0.0f));
     layout.push_back(pctParam(params::kMacroTone, "Tone Macro", 0.50f));
 
@@ -300,7 +304,9 @@ void ChonkboxAudioProcessor::syncEngineParams() noexcept
     p.macros.texture = loadParam(macroTextureParam_, 0.50f);
     p.macros.warmth = loadParam(macroWarmthParam_, 0.0f);
     p.macros.crunch = loadParam(macroCrunchParam_, 0.0f);
-    p.macros.glitch = loadParam(macroGlitchParam_, 0.0f);
+    p.macros.fxAmount = loadParam(macroFxAmountParam_, 0.0f);
+    p.macros.fxMode = static_cast<dsp::PostFxMode>(
+        juce::jlimit(0, 3, static_cast<int>(std::lround(loadParam(macroFxModeParam_, 0.0f)))));
     p.macros.weight = loadParam(macroWeightParam_, 0.0f);
     p.macros.tone = loadParam(macroToneParam_, 0.50f);
 
