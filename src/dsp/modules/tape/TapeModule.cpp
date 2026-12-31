@@ -258,9 +258,12 @@ float TapeModule::processSample(int channel, float input) noexcept
             break;
     }
 
-    // Pre-emphasis + head bump.
+    // Pre-emphasis + head bump + true analog input drive gain (-6.0 dB .. +24.0 dB, 0.20 = 0.0 dB nominal).
     const double pre = preEmph_[ch].process(headBump_[ch].process(static_cast<double>(safeIn)));
-    const double inputGain = (1.0 + drive01 * 2.8) * driveMult;
+    const double driveDb = -6.0 + drive01 * 30.0;
+    const double driveGainLin = std::pow(10.0, driveDb / 20.0);
+    // Gentle soft-scaled input push so -6 dB under-drives cleanly, 0 dB is sweet studio tape, +24 dB slams tape!
+    const double inputGain = (0.5 + 0.5 * std::min(driveGainLin, 1.0) + std::max(0.0, driveGainLin - 1.0) * 0.28) * driveMult;
     const double H_in = pre * inputGain;
 
     // Hysteresis physics parameters controlled by BIAS & HARMONICS.
@@ -277,8 +280,8 @@ float TapeModule::processSample(int channel, float input) noexcept
     const double y1 = processHysteresis(ch, up1, k, c, alpha, M_s, biasOffset);
     double wet = oversamplers_[ch].downsample(y0, y1);
 
-    // Subtle auto-gain compensation so driving stays balanced.
-    const double compGain = 1.0 / (0.88 + 0.52 * (inputGain - 1.0) * 0.55);
+    // Musical output compensation so 0.0 dB nominal drive sits right at unity without clipping when pushed.
+    const double compGain = 1.0 / std::max(0.48, 0.68 + (inputGain - 0.68) * 0.50);
     wet *= compGain;
 
     // Tape dynamic flux compression (soft program-dependent leveling).

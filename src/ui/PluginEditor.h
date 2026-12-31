@@ -21,12 +21,8 @@ class CratewarmerAudioProcessor;
 /**
  * Tactile Minimalist Akai MPC60 II UI for CRATEWARMER (by Crates).
  * - Always uppercase pure vintage "CRATEWARMER" wordmark (Option A — no logo, no tagline).
+ * - 100% vector Retina rendering (zero low-res raster caching).
  * - All-lowercase Menlo monospace typography across controls, meters, and overlays.
- * - Strict 60/30/10 visual hierarchy: stone-grey chassis, charcoal primary knobs,
- *   pad-grey secondary knobs, backlit teal-slate LCDs, and disciplined Akai crimson accents.
- * - Cognitive-science UX controls: segmented switches, semitone stepper, horizontal parallel
- *   mix micro-faders, vertical in/out console faders, bipolar center-origin tick arcs,
- *   deterministic seed re-roll, context-aware sampler spec badge, and 3-way icon stereo switch.
  */
 class CratewarmerAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                              private juce::Timer
@@ -84,7 +80,6 @@ private:
     void placeKnob(MiniKnob& k, int x, int y, int w, int h, int knobHeightOverride = 0);
     void placeHorizontalFader(HorizontalMixFader& f, int x, int y, int w);
     void layoutModuleBays();
-    void rebuildCachedBackground();
     [[nodiscard]] int hitTestModuleHeaderSlot(juce::Point<float> pos) const noexcept;
     void updatePresetLabel();
     void updateUndoRedoButtons();
@@ -97,7 +92,6 @@ private:
 
     CratewarmerAudioProcessor& processor_;
     ui::CratewarmerLookAndFeel lookAndFeel_;
-    juce::Image cachedBg_;
 
     // 3-Zone Dark Charcoal Top Bar
     juce::TextButton prevPresetBtn_{ "<" };
@@ -127,21 +121,26 @@ private:
     std::vector<std::unique_ptr<MiniKnob>> pitchKnobs_; // [0]=cents, [1]=formant, [2]=retune
 
     // Master / post-chain global strip (bottom deck):
-    // [0] texture (crimson hero), [1..5] warmth, crunch, weight, tone, mix, [6..9] ghost, ring, warp, sub
+    // [0] texture (crimson hero), [1..5] warmth, crunch, weight, tone, mix, [6..9] ghost, warp, ring, sub
     std::array<std::unique_ptr<juce::Slider>, 10> topSliders_;
     std::array<std::unique_ptr<juce::Label>, 10> topLabels_;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 10> topAtts_;
-    ComboItem fxSyncCombo_;
+
+    // Dark FX Island timing bay: free|sync switch + rotary free ms knob OR synced division dropdown
+    ui::SegmentedSwitch fxSyncToggle_{ { "free", "sync" }, ui::SegmentedSwitch::Style::DarkTeal };
+    juce::Slider fxFreeMsSlider_;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> fxFreeMsAtt_;
+    juce::ComboBox fxDivCombo_;
+    int lastSyncDiv_ = 2; // defaults to 1/8 when toggling Free -> Sync
 
     ui::VuMeterComponent vuL_{ "l" };
     ui::VuMeterComponent vuR_{ "r" };
     int vuRefMode_ = 0; // 0=-18 dBFS, 1=-14 dBFS, 2=-12 dBFS
     ui::OutputTelemetryDisplay outputTelemetry_;
     ui::LedBarMeterComponent ledMeter_;
-    juce::ToggleButton autoGainBtn_{ "auto" };
+    ui::SegmentedSwitch autoGainSwitch_{ { "off", "punch", "0db" }, ui::SegmentedSwitch::Style::LightTeal };
     juce::ToggleButton softClipBtn_{ "clip" };
     ui::SegmentedSwitch stereoSwitch_{ { "st", "sub", "m" }, ui::SegmentedSwitch::Style::LightTeal };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoGainAtt_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> softClipAtt_;
 
     // Vertical console faders for Input & Output directly beside Stereo LED meter
@@ -178,10 +177,11 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> dynExtScAtt_;
     ComboItem movNoiseFlavorCombo_;
 
-    // Horizontal parallel mix micro-faders for Tape, Saturation, and Dynamics
+    // Horizontal micro-faders (Tape/Sat/Dyn parallel mix + Movement grouped Noise level)
     HorizontalMixFader tapeMixFader_;
     HorizontalMixFader satMixFader_;
     HorizontalMixFader dynMixFader_;
+    HorizontalMixFader movNoiseFader_;
 
     // Deterministic Seed LCD badge + one-click re-roll button in Movement
     juce::Label movSeedLabel_{ {}, "seed" };
@@ -193,7 +193,7 @@ private:
     // saturation [11..14]: drive, char, even, odd
     // tone [15..23]: low, mid, high, hpf, lpf, res, mid hz, lo emph, hf soft
     // dynamics [24..27]: comp, attack, release, density
-    // movement [28..33]: wow, flut, drift, noise, jitter, width
+    // movement [28..32]: wow, flut, drift, jitter, width
     std::vector<std::unique_ptr<MiniKnob>> moduleKnobs_;
 
     // Reusable UI-thread scratch buffers for lock-free audio visualization
@@ -210,6 +210,7 @@ private:
     // Cached panel geometry
     juce::Rectangle<float> pitchStripBounds_;
     juce::Rectangle<float> autoTuneBoxBounds_;
+    juce::Rectangle<float> movNoiseBoxBounds_;
     std::array<juce::Rectangle<float>, 6> slotBounds_{};   // indexed by visual slot 0..5
     std::array<juce::Rectangle<float>, 6> moduleBounds_{}; // indexed by module id 0..5
     juce::Rectangle<float> masterDeckBounds_;

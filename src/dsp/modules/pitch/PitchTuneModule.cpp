@@ -27,7 +27,6 @@ inline double wrapPhasePi(double x) noexcept
     return x - kPi;
 }
 
-// Krumhansl-Schmuckler tonal key profiles (Major & Minor, normalized zero-mean).
 constexpr std::array<double, 12> kMajorProfile{
     6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88
 };
@@ -36,13 +35,60 @@ constexpr std::array<double, 12> kMinorProfile{
 };
 } // namespace
 
+template <size_t N>
+void PitchTuneModule::fftInPlace(std::array<std::complex<double>, N>& data, bool inverse) noexcept
+{
+    constexpr int n = static_cast<int>(N);
+    int j = 0;
+    for (int i = 1; i < n; ++i)
+    {
+        int bit = n >> 1;
+        while (j & bit)
+        {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if (i < j)
+            std::swap(data[static_cast<size_t>(i)], data[static_cast<size_t>(j)]);
+    }
+
+    const double sign = inverse ? 1.0 : -1.0;
+    for (int len = 2; len <= n; len <<= 1)
+    {
+        const double ang = sign * 2.0 * std::numbers::pi / static_cast<double>(len);
+        const std::complex<double> wLen(std::cos(ang), std::sin(ang));
+        const int half = len >> 1;
+        for (int i = 0; i < n; i += len)
+        {
+            std::complex<double> w(1.0, 0.0);
+            for (int k = 0; k < half; ++k)
+            {
+                const auto u = data[static_cast<size_t>(i + k)];
+                const auto v = data[static_cast<size_t>(i + k + half)] * w;
+                data[static_cast<size_t>(i + k)] = u + v;
+                data[static_cast<size_t>(i + k + half)] = u - v;
+                w *= wLen;
+            }
+        }
+    }
+
+    if (inverse)
+    {
+        const double invN = 1.0 / static_cast<double>(N);
+        for (auto& c : data)
+            c *= invN;
+    }
+}
+
 void PitchTuneModule::prepare(double sampleRate)
 {
     sampleRate_ = std::max(8000.0, sampleRate);
 
-    // ~28 ms window for Grain/Tune modes -> ~14 ms nominal center latency (even integer)
-    grainWindowLen_ = std::max(256, (static_cast<int>(std::lround(sampleRate_ * 0.028)) / 2) * 2);
-    const int bufSize = nextPow2(grainWindowLen_ * 2 + 128);
+    // ~48 ms WSOLA grain window -> ~24 ms nominal latency (even integer, deep bass splice immunity)
+    grainWindowLen_ = std::max(512, (static_cast<int>(std::lround(sampleRate_ * 0.048)) / 2) * 2);
+    wsolaSearchRad_ = std::clamp(static_cast<int>(std::lround(sampleRate_ * 0.0033)), 32, 320);
+    const int bufSize = nextPow2(grainWindowLen_ * 2 + wsolaSearchRad_ * 4 + 256);
     grainMask_ = bufSize - 1;
 
     for (size_t ch = 0; ch < static_cast<size_t>(kMaxChannels); ++ch)
@@ -51,17 +97,25 @@ void PitchTuneModule::prepare(double sampleRate)
         formantLowBell_[ch].prepare(sampleRate_);
         formantHighBell_[ch].prepare(sampleRate_);
     }
+    grainMonoBuf_.assign(static_cast<size_t>(bufSize), 0.0f);
 
-    // sqrt(Hann) analysis/synthesis window satisfies COLA at 75% overlap (sum w^2 = 1.5 exact)
+    // sqrt(Hann) analysis/synthesis window satisfies exact COLA at 75% overlap (sum w^2 = 1.5)
     for (int i = 0; i < kFftSize; ++i)
     {
         const double h = 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(kFftSize)));
         hannWin_[static_cast<size_t>(i)] = std::sqrt(std::max(0.0, h));
     }
+    for (int i = 0; i < kChromaFftSize; ++i)
+    {
+        chromaWin_[static_cast<size_t>(i)] =
+            0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(kChromaFftSize)));
+    }
 
-    semiSmooth_.prepare(sampleRate_, 0.015);
-    centsSmooth_.prepare(sampleRate_, 0.015);
-    formantSmooth_.prepare(sampleRate_, 0.020);
+    activeSmooth_.prepare(sampleRate_, 0.014);
+    modeFadeSmooth_.prepare(sampleRate_, 0.008);
+    semiSmooth_.prepare(sampleRate_, 0.025);
+    centsSmooth_.prepare(sampleRate_, 0.025);
+    formantSmooth_.prepare(sampleRate_, 0.028);
 
     reset();
 }
@@ -78,9 +132,12 @@ void PitchTuneModule::reset() noexcept
         lastAnaPhase_[ch].fill(0.0);
         sumSynPhase_[ch].fill(0.0);
     }
+    std::fill(grainMonoBuf_.begin(), grainMonoBuf_.end(), 0.0f);
 
     grainWritePos_ = 0;
     grainPhase_ = 0.0;
+    wsolaOffsetA_ = 0.0;
+    wsolaOffsetB_ = 0.0;
     formantFilterCounter_ = 0;
 
     stftInWrite_ = 0;
@@ -109,6 +166,12 @@ void PitchTuneModule::reset() noexcept
     tuneOutMidi_.store(-1, std::memory_order_relaxed);
     tuneCentsErr_.store(0.0f, std::memory_order_relaxed);
 
+    activeMode_ = params_.mode;
+    pendingMode_ = params_.mode;
+    modeTransitionActive_ = false;
+
+    activeSmooth_.setCurrentAndTargetValue(params_.enabled ? 1.0f : 0.0f);
+    modeFadeSmooth_.setCurrentAndTargetValue(1.0f);
     semiSmooth_.setCurrentAndTargetValue(clampValue(params_.semitones, -12.0f, 12.0f));
     centsSmooth_.setCurrentAndTargetValue(clampValue(params_.cents, -50.0f, 50.0f));
     formantSmooth_.setCurrentAndTargetValue(clampValue(params_.formant, -12.0f, 12.0f));
@@ -116,25 +179,31 @@ void PitchTuneModule::reset() noexcept
 
 void PitchTuneModule::setParams(const PitchTuneParams& params) noexcept
 {
-    const bool modeChanged = (params.mode != params_.mode) || (params.enabled != params_.enabled);
+    const bool wasEnabled = params_.enabled;
     params_ = params;
+
+    activeSmooth_.setTargetValue(params_.enabled ? 1.0f : 0.0f);
     semiSmooth_.setTargetValue(clampValue(params_.semitones, -12.0f, 12.0f));
     centsSmooth_.setTargetValue(clampValue(params_.cents, -50.0f, 50.0f));
     formantSmooth_.setTargetValue(clampValue(params_.formant, -12.0f, 12.0f));
 
-    if (modeChanged)
+    if (!wasEnabled && params_.enabled)
     {
-        for (size_t ch = 0; ch < static_cast<size_t>(kMaxChannels); ++ch)
+        // Turning ON from bypassed state: align mode immediately while activeSmooth_ crossfades 0->1 click-free.
+        activeMode_ = params_.mode;
+        pendingMode_ = params_.mode;
+        modeTransitionActive_ = false;
+        modeFadeSmooth_.setCurrentAndTargetValue(1.0f);
+    }
+    else if (params_.enabled && params_.mode != activeMode_)
+    {
+        // Click-free mode transition: fade out -> swap mode cleanly at zero gain -> fade back in!
+        pendingMode_ = params_.mode;
+        if (!modeTransitionActive_)
         {
-            stftOutRing_[ch].fill(0.0f);
-            lastAnaPhase_[ch].fill(0.0);
-            sumSynPhase_[ch].fill(0.0);
+            modeTransitionActive_ = true;
+            modeFadeSmooth_.setTargetValue(0.0f);
         }
-        stftOutRead_ = 0;
-        stftOutWrite_ = kFftSize;
-        stftHopCounter_ = 0;
-        currentTuneShiftSt_ = 0.0;
-        targetTuneShiftSt_ = 0.0;
     }
 }
 
@@ -145,52 +214,6 @@ int PitchTuneModule::getLatencySamples() const noexcept
     if (params_.mode == PitchMode::Clean)
         return kFftSize;
     return grainWindowLen_ / 2;
-}
-
-void PitchTuneModule::fftInPlace(std::array<std::complex<double>, kFftSize>& data, bool inverse) noexcept
-{
-    // Bit-reversal permutation
-    int j = 0;
-    for (int i = 1; i < kFftSize; ++i)
-    {
-        int bit = kFftSize >> 1;
-        while (j & bit)
-        {
-            j ^= bit;
-            bit >>= 1;
-        }
-        j ^= bit;
-        if (i < j)
-            std::swap(data[static_cast<size_t>(i)], data[static_cast<size_t>(j)]);
-    }
-
-    // Iterative Cooley-Tukey radix-2 butterfly stages
-    const double sign = inverse ? 1.0 : -1.0;
-    for (int len = 2; len <= kFftSize; len <<= 1)
-    {
-        const double ang = sign * 2.0 * std::numbers::pi / static_cast<double>(len);
-        const std::complex<double> wLen(std::cos(ang), std::sin(ang));
-        const int half = len >> 1;
-        for (int i = 0; i < kFftSize; i += len)
-        {
-            std::complex<double> w(1.0, 0.0);
-            for (int k = 0; k < half; ++k)
-            {
-                const auto u = data[static_cast<size_t>(i + k)];
-                const auto v = data[static_cast<size_t>(i + k + half)] * w;
-                data[static_cast<size_t>(i + k)] = u + v;
-                data[static_cast<size_t>(i + k + half)] = u - v;
-                w *= wLen;
-            }
-        }
-    }
-
-    if (inverse)
-    {
-        const double invN = 1.0 / static_cast<double>(kFftSize);
-        for (auto& c : data)
-            c *= invN;
-    }
 }
 
 int PitchTuneModule::snapMidiToScale(double midiNote, int rootKey, PitchScale scale) noexcept
@@ -253,18 +276,57 @@ double PitchTuneModule::readGrainCubic(size_t ch, double delaySamples) const noe
     return ((c3 * frac + c2) * frac + c1) * frac + c0;
 }
 
-void PitchTuneModule::updateChromaFromSpectrum(const std::array<double, kFftSize / 2 + 1>& mag,
+double PitchTuneModule::findBestWsolaOffset(double baseDelay, double refDelay) const noexcept
+{
+    if (grainMonoBuf_.empty())
+        return 0.0;
+
+    // Cross-correlate a 48-sample mono snippet around the incoming splice against the active reference head
+    // so grain boundaries lock onto matching waveform cycles (eliminating bass & chord splice pops!).
+    constexpr int kTemplateLen = 48;
+    constexpr int kTemplateStep = 2;
+    constexpr int kSearchStep = 4;
+    const int refBaseIdx = grainWritePos_ - static_cast<int>(std::lround(refDelay));
+    const int candBaseIdx = grainWritePos_ - static_cast<int>(std::lround(baseDelay));
+
+    double bestScore = -1.0e18;
+    int bestOff = 0;
+
+    for (int off = -wsolaSearchRad_; off <= wsolaSearchRad_; off += kSearchStep)
+    {
+        const double testDelay = baseDelay - static_cast<double>(off);
+        if (testDelay < 6.0 || testDelay > static_cast<double>(grainMask_ - kTemplateLen - 8))
+            continue;
+
+        double corr = 0.0;
+        double energy = 1.0e-7;
+        for (int n = 0; n < kTemplateLen; n += kTemplateStep)
+        {
+            const double r = static_cast<double>(grainMonoBuf_[static_cast<size_t>((refBaseIdx + n) & grainMask_)]);
+            const double c = static_cast<double>(grainMonoBuf_[static_cast<size_t>((candBaseIdx + off + n) & grainMask_)]);
+            corr += r * c;
+            energy += c * c;
+        }
+        const double score = corr / std::sqrt(energy);
+        if (score > bestScore)
+        {
+            bestScore = score;
+            bestOff = off;
+        }
+    }
+    return static_cast<double>(-bestOff);
+}
+
+void PitchTuneModule::updateChromaFromSpectrum(const std::array<double, kChromaFftSize / 2 + 1>& mag,
                                                double analysisRate) noexcept
 {
     std::array<double, 12> frameChroma{};
     double frameEnergy = 0.0;
 
-    const double binHz = analysisRate / static_cast<double>(kFftSize);
+    const double binHz = analysisRate / static_cast<double>(kChromaFftSize);
     const int minBin = std::max(2, static_cast<int>(std::ceil(65.0 / binHz)));
-    const int maxBin = std::min(kFftSize / 2 - 1, static_cast<int>(std::floor(2400.0 / binHz)));
+    const int maxBin = std::min(kChromaFftSize / 2 - 1, static_cast<int>(std::floor(2400.0 / binHz)));
 
-    // Use parabolic log-magnitude peak interpolation so low/mid notes (e.g. C4=261.6 Hz)
-    // resolve to sub-semitone accuracy even at 46.8 Hz FFT bin spacing!
     for (int k = minBin; k <= maxBin; ++k)
     {
         const double m0 = mag[static_cast<size_t>(k - 1)];
@@ -307,7 +369,6 @@ void PitchTuneModule::updateChromaFromSpectrum(const std::array<double, kFftSize
         chromaSmooth_[pc] = chromaSmooth_[pc] * 0.88 + norm * 0.12;
     }
 
-    // Correlate chroma against 24 Krumhansl-Schmuckler major & minor templates
     double chromaMean = 0.0;
     for (double c : chromaSmooth_) chromaMean += c;
     chromaMean /= 12.0;
@@ -360,19 +421,19 @@ void PitchTuneModule::updateChromaFromSpectrum(const std::array<double, kFftSize
 
 void PitchTuneModule::runPeriodicChroma() noexcept
 {
-    for (int i = 0; i < kFftSize; ++i)
+    for (int i = 0; i < kChromaFftSize; ++i)
     {
-        const int idx = (chromaWrite_ + i) & (kFftSize - 1);
-        fftWork_[static_cast<size_t>(i)] = {
-            static_cast<double>(chromaRing_[static_cast<size_t>(idx)]) * hannWin_[static_cast<size_t>(i)],
+        const int idx = (chromaWrite_ + i) & (kChromaFftSize - 1);
+        chromaFftWork_[static_cast<size_t>(i)] = {
+            static_cast<double>(chromaRing_[static_cast<size_t>(idx)]) * chromaWin_[static_cast<size_t>(i)],
             0.0
         };
     }
-    fftInPlace(fftWork_, false);
+    fftInPlace(chromaFftWork_, false);
 
-    std::array<double, kFftSize / 2 + 1> mag{};
-    for (int k = 0; k <= kFftSize / 2; ++k)
-        mag[static_cast<size_t>(k)] = std::abs(fftWork_[static_cast<size_t>(k)]);
+    std::array<double, kChromaFftSize / 2 + 1> mag{};
+    for (int k = 0; k <= kChromaFftSize / 2; ++k)
+        mag[static_cast<size_t>(k)] = std::abs(chromaFftWork_[static_cast<size_t>(k)]);
     updateChromaFromSpectrum(mag, sampleRate_ * 0.25);
 }
 
@@ -380,7 +441,6 @@ void PitchTuneModule::runYinDetector() noexcept
 {
     constexpr int halfW = kYinSize / 2;
 
-    // Gate quiet silence/noise floor (-46 dBFS)
     double rmsSq = 0.0;
     for (int i = 0; i < kYinSize; ++i)
     {
@@ -397,7 +457,6 @@ void PitchTuneModule::runYinDetector() noexcept
         return;
     }
 
-    // Track 65 Hz .. 1100 Hz (covers 808s/bass through lead vocals)
     const int minTau = std::max(8, static_cast<int>(std::floor(sampleRate_ / 1100.0)));
     const int maxTau = std::min(halfW - 2, static_cast<int>(std::ceil(sampleRate_ / 65.0)));
 
@@ -416,7 +475,6 @@ void PitchTuneModule::runYinDetector() noexcept
         yinDiff_[static_cast<size_t>(tau)] = sum;
     }
 
-    // Cumulative Mean Normalized Difference Function (CMNDF)
     double runningSum = 0.0;
     yinDiff_[0] = 1.0;
     for (int tau = 1; tau <= maxTau; ++tau)
@@ -427,7 +485,6 @@ void PitchTuneModule::runYinDetector() noexcept
             : 1.0;
     }
 
-    // Pick first local minimum below threshold 0.16 (or best global minimum < 0.28)
     int bestTau = -1;
     double bestVal = 1.0;
     for (int tau = minTau; tau < maxTau; ++tau)
@@ -451,7 +508,6 @@ void PitchTuneModule::runYinDetector() noexcept
     if (bestTau < minTau || bestVal > 0.28)
         return;
 
-    // Parabolic interpolation around bestTau for sub-cent precision
     double refinedTau = static_cast<double>(bestTau);
     if (bestTau > minTau && bestTau < maxTau)
     {
@@ -485,22 +541,50 @@ void PitchTuneModule::processGrainFrame(std::array<float, 2>& frame,
                                         double formantSt) noexcept
 {
     const int channels = std::min(numChannels, kMaxChannels);
-    for (int ch = 0; ch < channels; ++ch)
-        grainBuf_[static_cast<size_t>(ch)][static_cast<size_t>(grainWritePos_)] = sanitizeSample(frame[static_cast<size_t>(ch)]);
-
     const double winLen = static_cast<double>(grainWindowLen_);
+    const double baseMargin = static_cast<double>(wsolaSearchRad_) + 8.0;
+
+    const double prevPhase = grainPhase_;
     const double delta = (1.0 - ratio) / winLen;
     grainPhase_ += delta;
-    while (grainPhase_ >= 1.0) grainPhase_ -= 1.0;
-    while (grainPhase_ < 0.0)  grainPhase_ += 1.0;
 
+    bool wrappedA = false;
+    bool wrappedB = false;
+    if (grainPhase_ >= 1.0)
+    {
+        grainPhase_ -= 1.0;
+        wrappedA = true;
+    }
+    else if (grainPhase_ < 0.0)
+    {
+        grainPhase_ += 1.0;
+        wrappedA = true;
+    }
+
+    const double prevB = (prevPhase + 0.5 >= 1.0) ? (prevPhase - 0.5) : (prevPhase + 0.5);
     const double pA = grainPhase_;
     const double pB = (pA + 0.5 >= 1.0) ? (pA - 0.5) : (pA + 0.5);
+    if ((delta > 0.0 && pB < prevB) || (delta < 0.0 && pB > prevB))
+        wrappedB = true;
+
+    // Only update WSOLA offset when that head's Hann window is at 0.0 -> 100% click-free!
+    if (wrappedA)
+    {
+        const double delayA0 = baseMargin + pA * winLen;
+        const double delayBRef = baseMargin + pB * winLen + wsolaOffsetB_;
+        wsolaOffsetA_ = findBestWsolaOffset(delayA0, delayBRef);
+    }
+    if (wrappedB)
+    {
+        const double delayB0 = baseMargin + pB * winLen;
+        const double delayARef = baseMargin + pA * winLen + wsolaOffsetA_;
+        wsolaOffsetB_ = findBestWsolaOffset(delayB0, delayARef);
+    }
+
     const double wA = 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * pA));
     const double wB = 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * pB));
-
-    const double delayA = 4.0 + pA * winLen;
-    const double delayB = 4.0 + pB * winLen;
+    const double delayA = baseMargin + pA * winLen + wsolaOffsetA_;
+    const double delayB = baseMargin + pB * winLen + wsolaOffsetB_;
 
     // Gentle formant-tilt filter pair for vocal character in Grain & Tune modes
     const bool useFormant = std::abs(formantSt) > 0.05;
@@ -517,27 +601,27 @@ void PitchTuneModule::processGrainFrame(std::array<float, 2>& frame,
         }
     }
 
+    // Smoothly blend into exact center tap around 0 st (ZERO hard discontinuity!)
+    const double semiDist = std::abs(12.0 * std::log2(std::max(0.25, ratio)));
+    const double grainWet = std::clamp(semiDist / 0.08, 0.0, 1.0);
+    const int centerTap = (grainWritePos_ - grainWindowLen_ / 2) & grainMask_;
+
     for (int ch = 0; ch < channels; ++ch)
     {
         const size_t idx = static_cast<size_t>(ch);
-        double out = 0.0;
-        if (std::abs(ratio - 1.0) < 1.0e-5)
-        {
-            // Exact center-delay alignment at 0 st
-            out = static_cast<double>(grainBuf_[idx][static_cast<size_t>((grainWritePos_ - grainWindowLen_ / 2) & grainMask_)]);
-        }
-        else
+        const double cleanTap = static_cast<double>(grainBuf_[idx][static_cast<size_t>(centerTap)]);
+        double out = cleanTap;
+        if (grainWet > 1.0e-4)
         {
             const double sA = readGrainCubic(idx, delayA);
             const double sB = readGrainCubic(idx, delayB);
-            out = sA * wA + sB * wB;
+            const double grained = sA * wA + sB * wB;
+            out = cleanTap + grainWet * (grained - cleanTap);
         }
         if (useFormant)
             out = formantHighBell_[idx].process(formantLowBell_[idx].process(out));
         frame[idx] = sanitizeSample(static_cast<float>(out));
     }
-
-    grainWritePos_ = (grainWritePos_ + 1) & grainMask_;
 }
 
 void PitchTuneModule::runSpectralHop(int numChannels, double ratio, double formantSt) noexcept
@@ -545,21 +629,23 @@ void PitchTuneModule::runSpectralHop(int numChannels, double ratio, double forma
     constexpr int halfBins = kFftSize / 2;
     constexpr double kTwoPi = 2.0 * std::numbers::pi;
     constexpr double kExpectedAdv = kTwoPi * static_cast<double>(kHopSize) / static_cast<double>(kFftSize);
-    constexpr double kColaNorm = 1.0 / 1.5; // exact COLA normalization for 75% overlap sqrt(Hann)^2
+    constexpr double kColaNorm = 1.0 / 1.5;
 
     const double formantRatio = std::pow(2.0, std::clamp(formantSt, -12.0, 12.0) / 12.0);
-    const bool nearUnity = std::abs(ratio - 1.0) < 1.0e-5 && std::abs(formantSt) < 0.05;
+    const bool nearUnity = std::abs(ratio - 1.0) < 1.0e-4 && std::abs(formantSt) < 0.02;
     const int channels = std::min(numChannels, kMaxChannels);
 
     for (int ch = 0; ch < channels; ++ch)
     {
         const size_t idx = static_cast<size_t>(ch);
 
-        // 1. Copy windowed frame into FFT work buffer
+        // 1. Copy windowed frame with zero-phase FFT-shift (centered at bin 0 so adjacent
+        //    main-lobe bins are IN PHASE instead of alternating 180 deg — essential for IPL & down-shifts!).
         for (int i = 0; i < kFftSize; ++i)
         {
             const int rIdx = (stftInWrite_ + i) & (kFftSize - 1);
-            fftWork_[static_cast<size_t>(i)] = {
+            const int shiftedIdx = (i + halfBins) & (kFftSize - 1);
+            fftWork_[static_cast<size_t>(shiftedIdx)] = {
                 static_cast<double>(stftInRing_[idx][static_cast<size_t>(rIdx)]) * hannWin_[static_cast<size_t>(i)],
                 0.0
             };
@@ -567,13 +653,14 @@ void PitchTuneModule::runSpectralHop(int numChannels, double ratio, double forma
 
         fftInPlace(fftWork_, false);
 
-        // 2. Analysis: extract magnitude & true bin frequency
+        // 2. Analysis: extract magnitude, phase, and instantaneous bin frequency
         for (int k = 0; k <= halfBins; ++k)
         {
             const auto c = fftWork_[static_cast<size_t>(k)];
             const double mag = std::abs(c);
             const double phase = std::arg(c);
             anaMag_[static_cast<size_t>(k)] = mag;
+            anaPhase_[static_cast<size_t>(k)] = phase;
 
             const double dPhase = wrapPhasePi(phase - lastAnaPhase_[idx][static_cast<size_t>(k)]
                                               - static_cast<double>(k) * kExpectedAdv);
@@ -581,10 +668,16 @@ void PitchTuneModule::runSpectralHop(int numChannels, double ratio, double forma
             anaFreq_[static_cast<size_t>(k)] = static_cast<double>(k) + (dPhase / kExpectedAdv);
         }
 
-        if (!nearUnity)
+        if (nearUnity)
         {
-            // 3. Smooth spectral envelope (moving average across +/- 5 bins) for formant preservation/shift
-            constexpr int envRad = 5;
+            // Keep synthesis phase continuously locked to analysis phase so leaving 0 st is 100% click-free!
+            for (int k = 0; k <= halfBins; ++k)
+                sumSynPhase_[idx][static_cast<size_t>(k)] = anaPhase_[static_cast<size_t>(k)];
+        }
+        else
+        {
+            // 3. Smooth spectral envelope (+/- 9 bins at 2048-pt) for formant preservation/shift
+            constexpr int envRad = 9;
             for (int k = 0; k <= halfBins; ++k)
             {
                 double sum = 0.0;
@@ -599,58 +692,85 @@ void PitchTuneModule::runSpectralHop(int numChannels, double ratio, double forma
                 specEnv_[static_cast<size_t>(k)] = std::max(1.0e-6, sum / static_cast<double>(cnt));
             }
 
-            synMag_.fill(0.0);
-            synFreq_.fill(0.0);
-
-            // 4. Pitch-shift bins + apply independent spectral-envelope formant transfer
+            // 4. Identify local spectral peaks & assign each bin to its nearest peak (Identity Phase Locking!)
+            int lastPeak = 1;
             for (int k = 1; k < halfBins; ++k)
             {
-                const int dst = static_cast<int>(std::lround(static_cast<double>(k) * ratio));
-                if (dst <= 0 || dst >= halfBins)
+                const double m = anaMag_[static_cast<size_t>(k)];
+                if (m >= anaMag_[static_cast<size_t>(k - 1)] && m >= anaMag_[static_cast<size_t>(k + 1)])
+                    lastPeak = k;
+                peakBin_[static_cast<size_t>(k)] = lastPeak;
+            }
+            // Refine backward pass so bins between two peaks attach to the closer peak
+            int nextPeak = halfBins - 1;
+            for (int k = halfBins - 1; k >= 1; --k)
+            {
+                const double m = anaMag_[static_cast<size_t>(k)];
+                if (m >= anaMag_[static_cast<size_t>(k - 1)] && m >= anaMag_[static_cast<size_t>(k + 1)])
+                    nextPeak = k;
+                if (std::abs(nextPeak - k) < std::abs(k - peakBin_[static_cast<size_t>(k)]))
+                    peakBin_[static_cast<size_t>(k)] = nextPeak;
+            }
+
+            // 5. Propagate synthesis phase at peaks & accumulate complex bins with linear interpolation
+            synAccum_.fill({ 0.0, 0.0 });
+            for (int k = 1; k < halfBins; ++k)
+            {
+                const int pk = peakBin_[static_cast<size_t>(k)];
+                if (pk == k)
+                {
+                    const double peakFreqShift = anaFreq_[static_cast<size_t>(k)] * ratio;
+                    sumSynPhase_[idx][static_cast<size_t>(k)] =
+                        wrapPhasePi(sumSynPhase_[idx][static_cast<size_t>(k)] + peakFreqShift * kExpectedAdv);
+                }
+            }
+
+            for (int k = 1; k < halfBins; ++k)
+            {
+                const double dstExact = static_cast<double>(k) * ratio;
+                const int dst0 = static_cast<int>(std::floor(dstExact));
+                if (dst0 <= 0 || dst0 >= halfBins - 1)
                     continue;
+                const double frac = dstExact - static_cast<double>(dst0);
 
                 const double srcEnv = specEnv_[static_cast<size_t>(k)];
-                const double envPos = std::clamp(static_cast<double>(dst) / formantRatio, 0.0, static_cast<double>(halfBins - 1));
+                const double envPos = std::clamp(dstExact / formantRatio, 0.0, static_cast<double>(halfBins - 1));
                 const int e0 = static_cast<int>(std::floor(envPos));
                 const double ef = envPos - static_cast<double>(e0);
                 const double targetEnv = specEnv_[static_cast<size_t>(e0)] * (1.0 - ef)
                                        + specEnv_[static_cast<size_t>(e0 + 1)] * ef;
-                const double envGain = std::clamp(targetEnv / srcEnv, 0.15, 4.5);
+                const double envGain = std::clamp(targetEnv / srcEnv, 0.18, 4.0);
 
                 const double magShifted = anaMag_[static_cast<size_t>(k)] * envGain;
-                if (magShifted > synMag_[static_cast<size_t>(dst)])
-                {
-                    synMag_[static_cast<size_t>(dst)] = magShifted;
-                    synFreq_[static_cast<size_t>(dst)] = anaFreq_[static_cast<size_t>(k)] * ratio;
-                }
+                const int pk = peakBin_[static_cast<size_t>(k)];
+                // Identity Phase Locking: bin locks rigidly to its parent spectral peak's phase!
+                const double lockedPhase = wrapPhasePi(sumSynPhase_[idx][static_cast<size_t>(pk)]
+                                                       + (anaPhase_[static_cast<size_t>(k)] - anaPhase_[static_cast<size_t>(pk)]));
+
+                const std::complex<double> phasor(std::cos(lockedPhase), std::sin(lockedPhase));
+                synAccum_[static_cast<size_t>(dst0)] += phasor * (magShifted * (1.0 - frac));
+                synAccum_[static_cast<size_t>(dst0 + 1)] += phasor * (magShifted * frac);
             }
 
-            // 5. Reconstruct spectrum with phase propagation + conjugate symmetry
+            // 6. Write Hermitian-symmetric spectrum back to FFT buffer
             fftWork_[0] = { anaMag_[0], 0.0 };
             fftWork_[static_cast<size_t>(halfBins)] = { 0.0, 0.0 };
             for (int k = 1; k < halfBins; ++k)
             {
-                const double freqBin = (synMag_[static_cast<size_t>(k)] > 0.0)
-                                     ? synFreq_[static_cast<size_t>(k)]
-                                     : static_cast<double>(k);
-                sumSynPhase_[idx][static_cast<size_t>(k)] =
-                    wrapPhasePi(sumSynPhase_[idx][static_cast<size_t>(k)] + freqBin * kExpectedAdv);
-
-                const double m = synMag_[static_cast<size_t>(k)];
-                const double ph = sumSynPhase_[idx][static_cast<size_t>(k)];
-                const std::complex<double> val(m * std::cos(ph), m * std::sin(ph));
+                const auto val = synAccum_[static_cast<size_t>(k)];
                 fftWork_[static_cast<size_t>(k)] = val;
                 fftWork_[static_cast<size_t>(kFftSize - k)] = std::conj(val);
             }
         }
 
-        // 6. Inverse FFT + sqrt(Hann) COLA overlap-add
+        // 7. Inverse FFT + undo zero-phase FFT-shift + sqrt(Hann) COLA overlap-add
         fftInPlace(fftWork_, true);
         constexpr int outMask = kFftSize * 2 - 1;
         for (int i = 0; i < kFftSize; ++i)
         {
             const int wIdx = (stftOutWrite_ + i) & outMask;
-            const double val = fftWork_[static_cast<size_t>(i)].real() * hannWin_[static_cast<size_t>(i)] * kColaNorm;
+            const int shiftedIdx = (i + halfBins) & (kFftSize - 1);
+            const double val = fftWork_[static_cast<size_t>(shiftedIdx)].real() * hannWin_[static_cast<size_t>(i)] * kColaNorm;
             stftOutRing_[idx][static_cast<size_t>(wIdx)] += static_cast<float>(val);
         }
     }
@@ -688,65 +808,102 @@ void PitchTuneModule::processSpectralFrame(std::array<float, 2>& frame,
 
 void PitchTuneModule::processFrame(std::array<float, 2>& frame, int numChannels) noexcept
 {
-    // True 0% CPU & 0 latency bypass when disabled!
-    if (!params_.enabled || numChannels <= 0)
+    if (numChannels <= 0)
         return;
+
+    const int channels = std::min(numChannels, kMaxChannels);
+    const std::array<float, 2> dry{ sanitizeSample(frame[0]), sanitizeSample(frame[1]) };
+
+    // Always keep the tiny grain ring buffer warm (2 float writes/sample -> ~0% CPU,
+    // guarantees ZERO empty-buffer pop the instant the user turns Pitch ON!).
+    for (int ch = 0; ch < channels; ++ch)
+        grainBuf_[static_cast<size_t>(ch)][static_cast<size_t>(grainWritePos_)] = dry[static_cast<size_t>(ch)];
+    const float monoIn = (channels >= 2) ? 0.5f * (dry[0] + dry[1]) : dry[0];
+    grainMonoBuf_[static_cast<size_t>(grainWritePos_)] = monoIn;
+    grainWritePos_ = (grainWritePos_ + 1) & grainMask_;
+
+    const float active = activeSmooth_.getNextValue();
+    const float modeFade = modeFadeSmooth_.getNextValue();
+
+    // True 0% DSP CPU & bit-exact pass-through when disabled and fade-out finished!
+    if (!params_.enabled && active <= 1.0e-5f)
+        return;
+
+    // Complete click-free mode switch right at zero gain!
+    if (modeTransitionActive_ && modeFade <= 0.01f)
+    {
+        activeMode_ = pendingMode_;
+        modeTransitionActive_ = false;
+        for (size_t ch = 0; ch < static_cast<size_t>(kMaxChannels); ++ch)
+        {
+            stftOutRing_[ch].fill(0.0f);
+            lastAnaPhase_[ch].fill(0.0);
+            sumSynPhase_[ch].fill(0.0);
+        }
+        stftOutRead_ = 0;
+        stftOutWrite_ = kFftSize;
+        stftHopCounter_ = 0;
+        currentTuneShiftSt_ = 0.0;
+        targetTuneShiftSt_ = 0.0;
+        modeFadeSmooth_.setTargetValue(1.0f);
+    }
 
     const float semi = semiSmooth_.getNextValue();
     const float cents = centsSmooth_.getNextValue();
     const float formant = formantSmooth_.getNextValue();
 
-    // Feed mono analysis ring buffers for YIN (Tune mode) and 4x-decimated high-res Chroma Key Detector
-    const float monoIn = (numChannels >= 2)
-        ? 0.5f * (sanitizeSample(frame[0]) + sanitizeSample(frame[1]))
-        : sanitizeSample(frame[0]);
     yinRing_[static_cast<size_t>(yinWrite_)] = monoIn;
     yinWrite_ = (yinWrite_ + 1) & (kYinSize - 1);
 
-    // Simple 1-pole anti-alias low-pass (~3.2 kHz at 48 kHz) + 4x decimation for 11.7 Hz chroma resolution
     chromaLpState_ += 0.35 * (static_cast<double>(monoIn) - chromaLpState_);
     if (++chromaDecimCounter_ >= 4)
     {
         chromaDecimCounter_ = 0;
         chromaRing_[static_cast<size_t>(chromaWrite_)] = static_cast<float>(chromaLpState_);
-        chromaWrite_ = (chromaWrite_ + 1) & (kFftSize - 1);
+        chromaWrite_ = (chromaWrite_ + 1) & (kChromaFftSize - 1);
     }
 
-    // Run high-resolution chroma key estimator across all modes (~23 Hz update rate, <0.05% CPU)
     if (++chromaHopCounter_ >= 2048)
     {
         chromaHopCounter_ = 0;
         runPeriodicChroma();
     }
 
-    if (params_.mode == PitchMode::Clean)
+    std::array<float, 2> wet = dry;
+    if (activeMode_ == PitchMode::Clean)
     {
         const double totalSt = static_cast<double>(semi) + static_cast<double>(cents) * 0.01;
         const double ratio = std::pow(2.0, std::clamp(totalSt, -12.5, 12.5) / 12.0);
-        processSpectralFrame(frame, numChannels, ratio, static_cast<double>(formant));
-        return;
-    }
-
-    double activeRatio = 1.0;
-    if (params_.mode == PitchMode::Tune)
-    {
-        if (++yinHopCounter_ >= 256)
-        {
-            yinHopCounter_ = 0;
-            runYinDetector();
-        }
-        // Retune speed: 1.0 -> 4 ms instant hard snap, 0.0 -> 95 ms smooth glide
-        const double retuneMs = 95.0 - static_cast<double>(clampValue(params_.retune, 0.0f, 1.0f)) * 91.0;
-        const double alpha = 1.0 - std::exp(-1.0 / (sampleRate_ * retuneMs * 0.001));
-        currentTuneShiftSt_ += alpha * (targetTuneShiftSt_ - currentTuneShiftSt_);
-        activeRatio = std::pow(2.0, std::clamp(currentTuneShiftSt_, -12.5, 12.5) / 12.0);
+        processSpectralFrame(wet, channels, ratio, static_cast<double>(formant));
     }
     else
     {
-        const double totalSt = static_cast<double>(semi) + static_cast<double>(cents) * 0.01;
-        activeRatio = std::pow(2.0, std::clamp(totalSt, -12.5, 12.5) / 12.0);
+        double activeRatio = 1.0;
+        if (activeMode_ == PitchMode::Tune)
+        {
+            if (++yinHopCounter_ >= 256)
+            {
+                yinHopCounter_ = 0;
+                runYinDetector();
+            }
+            const double retuneMs = 95.0 - static_cast<double>(clampValue(params_.retune, 0.0f, 1.0f)) * 91.0;
+            const double alpha = 1.0 - std::exp(-1.0 / (sampleRate_ * retuneMs * 0.001));
+            currentTuneShiftSt_ += alpha * (targetTuneShiftSt_ - currentTuneShiftSt_);
+            activeRatio = std::pow(2.0, std::clamp(currentTuneShiftSt_, -12.5, 12.5) / 12.0);
+        }
+        else
+        {
+            const double totalSt = static_cast<double>(semi) + static_cast<double>(cents) * 0.01;
+            activeRatio = std::pow(2.0, std::clamp(totalSt, -12.5, 12.5) / 12.0);
+        }
+        processGrainFrame(wet, channels, activeRatio, static_cast<double>(formant));
     }
 
-    processGrainFrame(frame, numChannels, activeRatio, static_cast<double>(formant));
+    const float wetMix = active * modeFade;
+    for (int ch = 0; ch < channels; ++ch)
+    {
+        const size_t idx = static_cast<size_t>(ch);
+        frame[idx] = sanitizeSample(dry[idx] + wetMix * (wet[idx] - dry[idx]));
+    }
 }
 } // namespace cratewarmer::dsp

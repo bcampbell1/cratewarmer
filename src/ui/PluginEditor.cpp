@@ -48,25 +48,25 @@ void paintStereoSwitchIcon(juce::Graphics& g, int segIndex, juce::Rectangle<floa
     if (segIndex == 0)
     {
         // Stereo: interlocking twin circles
-        const float rad = 3.2f;
-        g.drawEllipse(cx - 2.1f - rad, cy - rad, rad * 2.0f, rad * 2.0f, 1.2f);
-        g.drawEllipse(cx + 2.1f - rad, cy - rad, rad * 2.0f, rad * 2.0f, 1.2f);
+        const float rad = 3.0f;
+        g.drawEllipse(cx - 1.9f - rad, cy - rad, rad * 2.0f, rad * 2.0f, 1.15f);
+        g.drawEllipse(cx + 1.9f - rad, cy - rad, rad * 2.0f, rad * 2.0f, 1.15f);
     }
     else if (segIndex == 1)
     {
         // Bass Mono (sub): twin top circles + centered solid sub dot below
-        const float topR = 1.9f;
-        g.drawEllipse(cx - 2.6f - topR, cy - 2.3f - topR, topR * 2.0f, topR * 2.0f, 1.15f);
-        g.drawEllipse(cx + 2.6f - topR, cy - 2.3f - topR, topR * 2.0f, topR * 2.0f, 1.15f);
-        const float subR = 2.0f;
-        g.fillEllipse(cx - subR, cy + 2.4f - subR, subR * 2.0f, subR * 2.0f);
+        const float topR = 1.8f;
+        g.drawEllipse(cx - 2.4f - topR, cy - 2.2f - topR, topR * 2.0f, topR * 2.0f, 1.1f);
+        g.drawEllipse(cx + 2.4f - topR, cy - 2.2f - topR, topR * 2.0f, topR * 2.0f, 1.1f);
+        const float subR = 1.9f;
+        g.fillEllipse(cx - subR, cy + 2.3f - subR, subR * 2.0f, subR * 2.0f);
     }
     else
     {
         // Mono: single centered circle with core dot
-        const float rad = 3.2f;
-        g.drawEllipse(cx - rad, cy - rad, rad * 2.0f, rad * 2.0f, 1.2f);
-        g.fillEllipse(cx - 1.2f, cy - 1.2f, 2.4f, 2.4f);
+        const float rad = 3.0f;
+        g.drawEllipse(cx - rad, cy - rad, rad * 2.0f, rad * 2.0f, 1.15f);
+        g.fillEllipse(cx - 1.1f, cy - 1.1f, 2.2f, 2.2f);
     }
 }
 } // namespace
@@ -79,8 +79,8 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
 
     auto& apvts = processor_.getAPVTS();
 
-    auto setChoiceParam = [&](const char* paramId, int choiceIndex) {
-        if (auto* p = processor_.getAPVTS().getParameter(paramId))
+    auto setChoiceParam = [&apvts](const char* paramId, int choiceIndex) {
+        if (auto* p = apvts.getParameter(paramId))
             p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(choiceIndex)));
     };
 
@@ -186,7 +186,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     pitchModeSwitch_.onValueChanged = [setChoiceParam](int mode) {
         setChoiceParam(params::kPitchMode, mode);
     };
-    pitchModeSwitch_.setTooltip("grain: vintage sampler pitch shift (~14 ms) | clean: spectral phase vocoder + formant (~21 ms) | tune: mono auto-tune for vocals & 808s.");
+    pitchModeSwitch_.setTooltip("grain: wsola vintage sampler shifter (~24 ms) | clean: 2048-pt phase-locked spectral vocoder (~42 ms) | tune: mono auto-tune for vocals & 808s.");
     addAndMakeVisible(pitchModeSwitch_);
 
     pitchSemiStepper_.onChanged = [this](int st) {
@@ -225,15 +225,16 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     makePitchKnob(params::kPitchRetune, "", false, "mono auto-tune correction speed (left = natural 95 ms glide, right = instant 4 ms hard snap).");
 
     // 3. Master / Post-Chain Deck (Bottom Deck)
+    // FX island grouped cleanly: [6] ghost, [7] warp | [8] ring, [9] sub
     const std::array<const char*, 10> topIds{
         params::kMacroTexture,
         params::kMacroWarmth, params::kMacroCrunch, params::kMacroWeight, params::kMacroTone, params::kMix,
-        params::kMacroGhost, params::kMacroRing, params::kMacroWarp, params::kMacroSub
+        params::kMacroGhost, params::kMacroWarp, params::kMacroRing, params::kMacroSub
     };
     const std::array<const char*, 10> topNames{
         "texture",
         "warmth", "crunch", "weight", "tone", "mix",
-        "ghost", "ring", "warp", "sub"
+        "ghost", "warp", "ring", "sub"
     };
     const std::array<const char*, 10> topStyles{
         "red",
@@ -252,9 +253,9 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
         "boosts punchy low-end body around 68 hz after the module chain.",
         "smooth tilt eq from dark and mellow (left) to open and bright (right).",
         "global phase-aligned dry/wet blend between unprocessed input and processed signal.",
-        "ghost: blends crossfaded micro-reverse swells underneath the live chop (tempo-syncable, stackable).",
+        "ghost: blends crossfaded micro-reverse swells underneath the live chop (follows fx time, stackable).",
+        "warp: liquid 4-stage allpass phase smear into a smooth sinusoidal wavefolder (follows fx time, stackable).",
         "ring: warm sine ring-modulator with musical hz/note readout (stackable).",
-        "warp: liquid 4-stage allpass phase smear into a smooth sinusoidal wavefolder (tempo-syncable, stackable).",
         "sub: continuous -1 octave dark vinyl sub-ghost layered underneath the dry beat (stackable)."
     };
 
@@ -276,11 +277,43 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
         addAndMakeVisible(*topLabels_[i]);
     }
 
-    fxSyncCombo_ = makeCombo(params::kFxSync, { "free", "1/16", "1/8", "1/8d", "1/4" });
-    fxSyncCombo_.box->getProperties().set("tealBorder", true);
-    fxSyncCombo_.box->setTooltip("syncs ghost reverse grains and warp lfo to your daw tempo (free, 1/16, 1/8, 1/8d, 1/4).");
+    // FX Timing Bay: free | sync toggle + rotary knob (40..1000 ms) in free mode OR musical division dropdown in sync mode
+    fxSyncToggle_.onValueChanged = [this, setChoiceParam](int mode) {
+        if (mode == 0)
+            setChoiceParam(params::kFxSync, 0);
+        else
+            setChoiceParam(params::kFxSync, juce::jlimit(1, 5, lastSyncDiv_));
+    };
+    fxSyncToggle_.setTooltip("switches ghost & warp timing between free milliseconds (40-1000 ms) and daw bpm tempo sync.");
+    addAndMakeVisible(fxSyncToggle_);
 
-    // Dual Cream Analog VU Meters + Teal-Slate Telemetry + LED Bar + Auto / Clip / 3-Way Icon Stereo Switch
+    configureKnobBehavior(fxFreeMsSlider_, "pad", false, true, true);
+    fxFreeMsSlider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 58, 13);
+    fxFreeMsSlider_.setPopupDisplayEnabled(true, false, this);
+    fxFreeMsSlider_.setDoubleClickReturnValue(true, 220.0);
+    fxFreeMsSlider_.setTooltip("exact free-mode delay time in milliseconds (40-1000 ms) for ghost reverse swells and proportional warp lfo rate.");
+    fxFreeMsAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, params::kFxFreeMs, fxFreeMsSlider_);
+    addAndMakeVisible(fxFreeMsSlider_);
+
+    fxDivCombo_.addItem("1/16", 1);
+    fxDivCombo_.addItem("1/8", 2);
+    fxDivCombo_.addItem("1/8d", 3);
+    fxDivCombo_.addItem("1/4", 4);
+    fxDivCombo_.addItem("1/2", 5);
+    fxDivCombo_.setSelectedId(2, juce::dontSendNotification);
+    fxDivCombo_.getProperties().set("tealBorder", true);
+    fxDivCombo_.onChange = [this, setChoiceParam] {
+        const int id = fxDivCombo_.getSelectedId();
+        if (id >= 1 && id <= 5)
+        {
+            lastSyncDiv_ = id;
+            setChoiceParam(params::kFxSync, id);
+        }
+    };
+    fxDivCombo_.setTooltip("musical note division locked to your daw project bpm for ghost reverse grains and warp lfo.");
+    addChildComponent(fxDivCombo_);
+
+    // Dual Cream Analog VU Meters + Teal-Slate Telemetry + LED Bar + 3-Way Auto-Gain / Clip / 3-Way Icon Stereo Switch
     vuL_.setTooltip("left studio vu meter (calibrated 0 vu = -18 dbfs). click either vu to cycle -18 / -14 / -12 db ref.");
     vuR_.setTooltip("right studio vu meter (calibrated 0 vu = -18 dbfs). click either vu to cycle -18 / -14 / -12 db ref.");
     vuL_.onCalibrationClicked = [this] { cycleVuCalibration(); };
@@ -294,13 +327,15 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     addAndMakeVisible(outputTelemetry_);
     addAndMakeVisible(ledMeter_);
 
-    autoGainBtn_.setComponentID("lightPill");
+    autoGainSwitch_.onValueChanged = [setChoiceParam](int mode) {
+        setChoiceParam(params::kAutoGain, mode);
+    };
+    autoGainSwitch_.setTooltip("auto-gain mode: off (raw gain) | punch (musical +1.5 db fullness without clipping) | 0db (strict mastering loudness match).");
+    addAndMakeVisible(autoGainSwitch_);
+
     softClipBtn_.setComponentID("lightPill");
-    autoGainBtn_.setTooltip("rms auto-gain: smoothly matches wet output loudness to input level so stacked effects stay balanced without pumping.");
     softClipBtn_.setTooltip("analog output soft-clipper: 100% transparent below -2 dbfs, smoothly rounds hot peaks into a -0.3 dbfs ceiling (oversampled in hq).");
-    autoGainAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, params::kAutoGain, autoGainBtn_);
     softClipAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, params::kSoftClip, softClipBtn_);
-    addAndMakeVisible(autoGainBtn_);
     addAndMakeVisible(softClipBtn_);
 
     stereoSwitch_.iconPainter = paintStereoSwitchIcon;
@@ -375,7 +410,6 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
             p->setValueNotifyingHost(p->convertTo0to1(newMidHz));
     };
 
-    // Segmented switches & dropdowns inside modules
     tapePersCombo_ = makeCombo(params::kTapePersonality, { "studio tape", "vintage tape", "saturated tape" });
     tapePersCombo_.box->setTooltip("selects tape machine voicing: clean studio, warm vintage, or thick saturated tape.");
 
@@ -418,12 +452,12 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     addAndMakeVisible(dynExtScBtn_);
 
     movNoiseFlavorCombo_ = makeCombo(params::kMovNoiseFlavor, { "tape hiss", "vinyl crackle", "crate dust", "amp hum" });
-    movNoiseFlavorCombo_.box->setTooltip("selects vintage noise texture (breathes with audio and ducks softly during silence).");
+    movNoiseFlavorCombo_.box->setTooltip("selects vintage noise texture (controlled by the noise lvl fader directly below).");
 
-    // Module rotary knobs with disciplined 60/30/10 hierarchy (charcoal primary / pad secondary / cream high-tone)
+    // Module rotary knobs with disciplined 60/30/10 hierarchy
     // tape [0..5] + horizontal tapeMixFader_
     makeKnob(params::kTapeBias, "bias", "pad", true).slider->setTooltip("shifts magnetic bias to balance headroom, warmth, and even harmonics.");
-    makeKnob(params::kTapeDrive, "drive", "charcoal", false).slider->setTooltip("pushes signal harder into tape saturation and soft compression.");
+    makeKnob(params::kTapeDrive, "drive", "charcoal", false).slider->setTooltip("analog tape input drive gain (-6.0 to +24.0 db, with automatic level compensation).");
     makeKnob(params::kTapeLowEmph, "low", "pad", false).slider->setTooltip("controls analog tape head-bump low-frequency weight.");
     makeKnob(params::kTapeHighEmph, "high", "cream", true).slider->setTooltip("adjusts high-frequency sheen vs gentle high-end roll-off.");
     makeKnob(params::kTapeHarmonics, "harm", "pad", false).slider->setTooltip("controls the richness of tape-generated harmonic overtones.");
@@ -438,7 +472,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     makeKnob(params::kSamplerResample, "resmpl", "pad", false).slider->setTooltip("45->33 rpm pitch-down artifact (-0 to -12 st clock/filter crunch without changing track pitch).");
 
     // saturation [11..14] + horizontal satMixFader_
-    makeKnob(params::kSatDrive, "drive", "charcoal", false).slider->setTooltip("drives the selected analog saturation stage harder.");
+    makeKnob(params::kSatDrive, "drive", "charcoal", false).slider->setTooltip("analog input drive gain (-6.0 to +24.0 db, with balanced harmonic output compensation).");
     makeKnob(params::kSatCharacter, "char", "charcoal", false).slider->setTooltip("shapes tone and harmonic bite specific to the selected circuit model.");
     makeKnob(params::kSatEven, "even", "pad", false).slider->setTooltip("boosts even-order harmonics for warm, syrupy, tubey thickness.");
     makeKnob(params::kSatOdd, "odd", "pad", false).slider->setTooltip("boosts odd-order harmonics for punch, grit, and aggressive edge.");
@@ -462,15 +496,16 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     makeKnob(params::kDynDensity, "density", "pad", false).slider->setTooltip("adds soft upward body and thick harmonic glue.");
     dynMixFader_ = makeHorizontalMixFader(params::kDynMix, "dyn mix", "parallel dry/wet blend for new york-style drum compression.");
 
-    // movement [28..33] + SeedRerollControl
+    // movement [28..32] + grouped Noise fader + SeedRerollControl
     makeKnob(params::kMovWow, "wow", "charcoal", false).slider->setTooltip("slow, nostalgic turntable/tape pitch drift (phase-aligned for clean parallel mix).");
     makeKnob(params::kMovFlutter, "flut", "pad", false).slider->setTooltip("faster mechanical tape capstan pitch wobble.");
     makeKnob(params::kMovDrift, "drift", "pad", false).slider->setTooltip("subtle, irregular slow analog pitch wandering.");
-    makeKnob(params::kMovNoise, "noise", "charcoal", false).slider->setTooltip("blends in the selected vintage noise texture with signal-following auto-ducking.");
     makeKnob(params::kMovClockInstab, "jitter", "pad", false).slider->setTooltip("adds subtle clock instability to the sampler engine when active.");
     makeKnob(params::kMovWidth, "width", "pad", true).slider->setTooltip("stereo image width (0.50 keeps wobble mono-tight for hip-hop samples).");
+    movNoiseFader_ = makeHorizontalMixFader(params::kMovNoise, "noise lvl",
+                                            "controls the level of the selected noise texture above (auto-ducks softly during silence).");
 
-    movSeedLabel_.setJustificationType(juce::Justification::centred);
+    movSeedLabel_.setJustificationType(juce::Justification::centredLeft);
     movSeedLabel_.setColour(juce::Label::textColourId, ui::Palette::kInkSub);
     movSeedLabel_.setFont(ui::makeRetroFont(7.9f, true));
     addAndMakeVisible(movSeedLabel_);
@@ -559,7 +594,7 @@ CratewarmerAudioProcessorEditor::HorizontalMixFader CratewarmerAudioProcessorEdi
     f.nameLabel->setColour(juce::Label::textColourId, ui::Palette::kInkSub);
     f.nameLabel->setFont(ui::makeRetroFont(7.7f, true));
 
-    f.pctLabel = std::make_unique<juce::Label>(juce::String(), "100%");
+    f.pctLabel = std::make_unique<juce::Label>(juce::String(), "0%");
     f.pctLabel->setJustificationType(juce::Justification::centredRight);
     f.pctLabel->setColour(juce::Label::textColourId, ui::Palette::kInkDark);
     f.pctLabel->setFont(ui::makeRetroFont(7.7f, true));
@@ -613,8 +648,8 @@ void CratewarmerAudioProcessorEditor::placeKnob(MiniKnob& k, int x, int y, int w
 
 void CratewarmerAudioProcessorEditor::placeHorizontalFader(HorizontalMixFader& f, int x, int y, int w)
 {
-    f.nameLabel->setBounds(x, y, w - 42, 11);
-    f.pctLabel->setBounds(x + w - 42, y, 42, 11);
+    f.nameLabel->setBounds(x, y, w - 38, 11);
+    f.pctLabel->setBounds(x + w - 38, y, 38, 11);
     f.slider->setBounds(x - 3, y + 12, w + 6, 17);
 }
 
@@ -809,19 +844,33 @@ void CratewarmerAudioProcessorEditor::timerCallback()
     ledMeter_.setLevels(meters.peakL, meters.peakR, meters.rmsL, meters.rmsR, meters.clipAmount);
 
     const auto& apvts = processor_.getAPVTS();
-    const bool autoGainOn = apvts.getRawParameterValue(params::kAutoGain)->load() >= 0.5f;
+    const int autoGainMode = juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kAutoGain)->load())));
     const bool softClipOn = apvts.getRawParameterValue(params::kSoftClip)->load() >= 0.5f;
     outputTelemetry_.setTelemetry(std::max(meters.peakL, meters.peakR),
                                   std::sqrt(0.5f * (meters.rmsL * meters.rmsL + meters.rmsR * meters.rmsR)),
                                   meters.autoGainDb,
                                   meters.clipAmount,
-                                  autoGainOn,
+                                  autoGainMode,
                                   softClipOn);
 
-    // Sync segmented switches & custom controls from live APVTS (handles presets, undo, DAW automation)
+    // Sync segmented switches & custom controls from live APVTS
     slotSwitch_.setSelectedValue(processor_.isSlotBActive() ? 1 : 0);
     hqSwitch_.setSelectedValue(juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kHqMode)->load()))));
+    autoGainSwitch_.setSelectedValue(autoGainMode);
     stereoSwitch_.setSelectedValue(juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kStereoMode)->load()))));
+
+    // Context-aware FX Time Bay (Free rotary ms knob vs Synced musical division combo)
+    const int fxSyncIdx = juce::jlimit(0, 5, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kFxSync)->load())));
+    const bool isFxSynced = (fxSyncIdx > 0);
+    fxSyncToggle_.setSelectedValue(isFxSynced ? 1 : 0);
+    fxFreeMsSlider_.setVisible(!isFxSynced);
+    fxDivCombo_.setVisible(isFxSynced);
+    if (isFxSynced)
+    {
+        lastSyncDiv_ = fxSyncIdx;
+        if (fxDivCombo_.getSelectedId() != fxSyncIdx)
+            fxDivCombo_.setSelectedId(fxSyncIdx, juce::dontSendNotification);
+    }
 
     const int pitchMode = juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kPitchMode)->load())));
     pitchModeSwitch_.setSelectedValue(pitchMode);
@@ -838,16 +887,16 @@ void CratewarmerAudioProcessorEditor::timerCallback()
 
     movSeedControl_.setSeed(static_cast<int>(std::lround(apvts.getRawParameterValue(params::kMovSeed)->load())));
 
-    // Live percentage labels for horizontal module mix micro-faders
-    auto updateMixPct = [&](HorizontalMixFader& f, const char* id) {
+    auto updateFaderPct = [&](HorizontalMixFader& f, const char* id) {
         const int pct = static_cast<int>(std::lround(apvts.getRawParameterValue(id)->load() * 100.0f));
         const juce::String txt = juce::String(pct) + "%";
         if (f.pctLabel->getText() != txt)
             f.pctLabel->setText(txt, juce::dontSendNotification);
     };
-    updateMixPct(tapeMixFader_, params::kTapeMix);
-    updateMixPct(satMixFader_, params::kSatMix);
-    updateMixPct(dynMixFader_, params::kDynMix);
+    updateFaderPct(tapeMixFader_, params::kTapeMix);
+    updateFaderPct(satMixFader_, params::kSatMix);
+    updateFaderPct(dynMixFader_, params::kDynMix);
+    updateFaderPct(movNoiseFader_, params::kMovNoise);
 
     updateUndoRedoButtons();
     processor_.syncHostLatency();
@@ -922,7 +971,7 @@ void CratewarmerAudioProcessorEditor::timerCallback()
     setGroupAlpha(11, 4, moduleEnabledState_[2]);
     setGroupAlpha(15, 9, moduleEnabledState_[3]);
     setGroupAlpha(24, 4, moduleEnabledState_[4]);
-    setGroupAlpha(28, 6, moduleEnabledState_[5]);
+    setGroupAlpha(28, 5, moduleEnabledState_[5]);
 
     auto setFaderAlpha = [](HorizontalMixFader& f, bool on) {
         const float a = on ? 1.0f : 0.38f;
@@ -933,6 +982,7 @@ void CratewarmerAudioProcessorEditor::timerCallback()
     setFaderAlpha(tapeMixFader_, moduleEnabledState_[0]);
     setFaderAlpha(satMixFader_, moduleEnabledState_[2]);
     setFaderAlpha(dynMixFader_, moduleEnabledState_[4]);
+    setFaderAlpha(movNoiseFader_, moduleEnabledState_[5]);
 
     tapePersCombo_.box->setAlpha(moduleEnabledState_[0] ? 1.0f : 0.38f);
     tapeSpeedSwitch_.setAlpha(moduleEnabledState_[0] ? 1.0f : 0.38f);
@@ -944,7 +994,6 @@ void CratewarmerAudioProcessorEditor::timerCallback()
     spOutCombo_.box->setAlpha(smplAlpha);
     samplerSpecBadge_.setAlpha(smplAlpha);
 
-    // Context-aware SP-1200 Out dropdown vs MPC60 / S950 hardware spec badge!
     const bool isSp1200 = (smplIdx == 0);
     spOutCombo_.box->setVisible(isSp1200);
     samplerSpecBadge_.setVisible(!isSp1200);
@@ -1006,92 +1055,34 @@ void CratewarmerAudioProcessorEditor::timerCallback()
                                  moduleEnabledState_[5]);
 }
 
-void CratewarmerAudioProcessorEditor::rebuildCachedBackground()
+void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
 {
     const int w = getWidth();
     const int h = getHeight();
-    if (w <= 0 || h <= 0)
-        return;
 
-    cachedBg_ = juce::Image(juce::Image::ARGB, w, h, true);
-    juce::Graphics g(cachedBg_);
-
-    // Clean matte MPC60 II stone-grey outer chassis gradient
+    // 100% Vector Retina Matte MPC60 II Stone-Grey Chassis (zero low-res raster blur!)
     juce::ColourGradient chassisGrad(ui::Palette::kChassisTop, 0.0f, 0.0f,
                                      ui::Palette::kChassisBot, 0.0f, static_cast<float>(h), false);
     g.setGradientFill(chassisGrad);
     g.fillAll();
 
-    // 1. Static 3-Zone Dark Charcoal Top Bar with 2px Akai Crimson Stripe
+    // 1. 3-Zone Dark Charcoal Top Bar with 2px Akai Crimson Stripe
     const auto topBar = juce::Rectangle<float>(10.0f, 8.0f, static_cast<float>(w - 20), 44.0f);
     ui::drawDarkBand(g, topBar, 4.0f, true);
 
-    // Pure Vintage Hardware Wordmark (Option A — uppercase CRATEWARMER, zero logo, zero tagline)
     g.setColour(ui::Palette::kWordmarkLight);
     g.setFont(ui::makeWordmarkFont(20.5f));
     g.drawText("CRATEWARMER", 26, 15, 200, 28, juce::Justification::centredLeft, false);
 
-    // Subtle 1px zone dividers
     g.setColour(ui::Palette::kDarkDivider);
     g.drawVerticalLine(224, 17.0f, 41.0f);
     g.drawVerticalLine(702, 17.0f, 41.0f);
 
-    // "hq" micro-label beside 3-way HQ segmented switch
     g.setColour(juce::Colour(0xff8e9398));
     g.setFont(ui::makeRetroFont(8.0f, true));
     g.drawText("hq", 798, 21, 18, 16, juce::Justification::centredRight, false);
 
-    // 2. Static Master / Post-Chain & Metering Deck
-    ui::drawMpcPanel(g, masterDeckBounds_, 4.0f, false);
-
-    // Active crimson dot + "master / post-chain"
-    const float dotCx = 25.0f;
-    const float dotCy = masterDeckBounds_.getY() + 13.0f;
-    g.setColour(ui::Palette::kCrimsonBright.withAlpha(0.32f));
-    g.fillEllipse(dotCx - 4.8f, dotCy - 4.8f, 9.6f, 9.6f);
-    g.setColour(ui::Palette::kCrimsonBright);
-    g.fillEllipse(dotCx - 2.8f, dotCy - 2.8f, 5.6f, 5.6f);
-
-    g.setColour(ui::Palette::kInkDark);
-    g.setFont(ui::makeRetroFont(8.8f, true));
-    g.drawText("master / post-chain", 34, static_cast<int>(masterDeckBounds_.getY()) + 6,
-               150, 14, juce::Justification::centredLeft, false);
-
-    // Hero Akai Crimson TEXTURE dial legends (warm / vintage / grit)
-    const auto texBounds = topSliders_[0]->getBounds();
-    g.setColour(ui::Palette::kCrimson);
-    g.setFont(ui::makeRetroFont(8.0f, true));
-    g.drawText("vintage", texBounds.getCentreX() - 28, texBounds.getY() - 9, 56, 11, juce::Justification::centred, false);
-    g.setColour(ui::Palette::kInkSub);
-    g.drawText("warm", texBounds.getX() - 16, texBounds.getBottom() - 14, 38, 12, juce::Justification::centred, false);
-    g.drawText("grit", texBounds.getRight() - 22, texBounds.getBottom() - 14, 38, 12, juce::Justification::centred, false);
-
-    // Vertical divider right of hero dial
-    g.setColour(ui::Palette::kDivider);
-    g.drawVerticalLine(153, masterDeckBounds_.getY() + 12.0f, masterDeckBounds_.getBottom() - 12.0f);
-
-    // Recessed Dark Charcoal FX Island
-    ui::drawDarkBand(g, fxDeckBounds_, 4.0f, false);
-    g.setColour(ui::Palette::kTeal);
-    g.setFont(ui::makeRetroFont(8.0f, true));
-    g.drawText("fx sync",
-               static_cast<int>(fxDeckBounds_.getX() + 4.0f),
-               static_cast<int>(fxDeckBounds_.getY() + 8.0f),
-               56, 12, juce::Justification::centred, false);
-    g.setColour(juce::Colour(0xff3e4347));
-    g.drawVerticalLine(static_cast<int>(fxDeckBounds_.getX() + 63.0f),
-                       fxDeckBounds_.getY() + 10.0f,
-                       fxDeckBounds_.getBottom() - 10.0f);
-}
-
-void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
-{
-    if (cachedBg_.isValid())
-        g.drawImageAt(cachedBg_, 0, 0);
-    else
-        g.fillAll(ui::Palette::kChassisTop);
-
-    // 1. Pre-chain Pitch / Tune 1U Strip
+    // 2. Pre-chain Pitch / Tune 1U Strip
     ui::drawMpcPanel(g, pitchStripBounds_, 4.0f, !pitchEnabledState_);
 
     g.setColour(pitchEnabledState_ ? ui::Palette::kInkDark : ui::Palette::kInkMuted);
@@ -1103,13 +1094,11 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawText("pre-chain", 44, static_cast<int>(pitchStripBounds_.getY()) + 29, 96, 12,
                juce::Justification::centredLeft, false);
 
-    // Micro-headers for segmented mode & semitone stepper
     g.setColour(pitchEnabledState_ ? ui::Palette::kInkSub : ui::Palette::kInkMuted);
     g.setFont(ui::makeRetroFont(7.7f, true));
     g.drawText("mode", 334, static_cast<int>(pitchStripBounds_.getY()) + 6, 136, 11, juce::Justification::centred, false);
     g.drawText("semitones", 480, static_cast<int>(pitchStripBounds_.getY()) + 6, 96, 11, juce::Justification::centred, false);
 
-    // Framed Auto-Tune Sub-Zone (dims cleanly unless in tune mode)
     const int pitchMode = juce::jlimit(
         0, 2, static_cast<int>(std::lround(processor_.getAPVTS().getRawParameterValue(params::kPitchMode)->load())));
     const bool tuneActive = (pitchEnabledState_ && pitchMode == 2);
@@ -1131,15 +1120,16 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
                static_cast<int>(autoTuneBoxBounds_.getY()) + 20,
                44, 14, juce::Justification::centredRight, false);
 
-    // Right status indicator
+    // Muted non-clickable technical status readout (never crimson so it never looks like a button!)
     const juce::String statusTxt = !pitchEnabledState_ ? "0% cpu off"
-                                 : (pitchMode == 2 ? "mono tune" : "poly shift");
-    g.setColour(pitchEnabledState_ ? ui::Palette::kCrimson : ui::Palette::kInkMuted);
-    g.setFont(ui::makeRetroFont(8.4f, true));
-    g.drawText(statusTxt, 1014, static_cast<int>(pitchStripBounds_.getY()) + 18, 84, 22,
+                                 : (pitchMode == 2 ? "mono | 24ms"
+                                    : (pitchMode == 1 ? "poly | 42ms" : "poly | 24ms"));
+    g.setColour(ui::Palette::kInkMuted);
+    g.setFont(ui::makeRetroFont(7.8f, false));
+    g.drawText(statusTxt, 1012, static_cast<int>(pitchStripBounds_.getY()) + 18, 88, 22,
                juce::Justification::centredRight, false);
 
-    // 2. 6 Draggable Module Bays arranged left -> right in live signal order
+    // 3. 6 Draggable Module Bays arranged left -> right in live signal order
     for (size_t slot = 0; slot < 6; ++slot)
     {
         const int modId = displayedOrder_[slot];
@@ -1164,6 +1154,15 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
                              mb.getX() + 10.0f,
                              mb.getRight() - 10.0f);
 
+        // Framed Noise sub-box inside Movement bay so flavor dropdown + noise level fader visually belong together
+        if (modId == 5 && !movNoiseBoxBounds_.isEmpty())
+        {
+            g.setColour(isOn ? juce::Colour(0xffcac6bc) : juce::Colour(0xffc3bfb5));
+            g.fillRoundedRectangle(movNoiseBoxBounds_, 3.5f);
+            g.setColour(isOn ? ui::Palette::kPanelBorder : ui::Palette::kPanelBorderDim);
+            g.drawRoundedRectangle(movNoiseBoxBounds_.reduced(0.5f), 3.5f, 1.0f);
+        }
+
         if (slot < 5)
         {
             const int nextMod = displayedOrder_[slot + 1];
@@ -1174,6 +1173,44 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
             g.drawArrow(juce::Line<float>(x0, mb.getY() + 16.0f, x1, mb.getY() + 16.0f), 1.35f, 4.2f, 3.6f);
         }
     }
+
+    // 4. Master / Post-Chain & Metering Deck (100% Crisp Vector Retina!)
+    ui::drawMpcPanel(g, masterDeckBounds_, 4.0f, false);
+
+    const float dotCx = 25.0f;
+    const float dotCy = masterDeckBounds_.getY() + 13.0f;
+    g.setColour(ui::Palette::kCrimsonBright.withAlpha(0.32f));
+    g.fillEllipse(dotCx - 4.8f, dotCy - 4.8f, 9.6f, 9.6f);
+    g.setColour(ui::Palette::kCrimsonBright);
+    g.fillEllipse(dotCx - 2.8f, dotCy - 2.8f, 5.6f, 5.6f);
+
+    g.setColour(ui::Palette::kInkDark);
+    g.setFont(ui::makeRetroFont(8.8f, true));
+    g.drawText("master / post-chain", 34, static_cast<int>(masterDeckBounds_.getY()) + 6,
+               150, 14, juce::Justification::centredLeft, false);
+
+    const auto texBounds = topSliders_[0]->getBounds();
+    g.setColour(ui::Palette::kCrimson);
+    g.setFont(ui::makeRetroFont(8.0f, true));
+    g.drawText("vintage", texBounds.getCentreX() - 28, texBounds.getY() - 9, 56, 11, juce::Justification::centred, false);
+    g.setColour(ui::Palette::kInkSub);
+    g.drawText("warm", texBounds.getX() - 16, texBounds.getBottom() - 14, 38, 12, juce::Justification::centred, false);
+    g.drawText("grit", texBounds.getRight() - 22, texBounds.getBottom() - 14, 38, 12, juce::Justification::centred, false);
+
+    g.setColour(ui::Palette::kDivider);
+    g.drawVerticalLine(153, masterDeckBounds_.getY() + 12.0f, masterDeckBounds_.getBottom() - 12.0f);
+
+    // Recessed Dark Charcoal FX Island with clean hairlines (NO ugly helper text!)
+    ui::drawDarkBand(g, fxDeckBounds_, 4.0f, false);
+    g.setColour(juce::Colour(0xff3e4347));
+    // Vertical hairline separating FX Timing bay from Ghost/Warp
+    g.drawVerticalLine(static_cast<int>(fxDeckBounds_.getX() + 88.0f),
+                       fxDeckBounds_.getY() + 9.0f,
+                       fxDeckBounds_.getBottom() - 9.0f);
+    // Clean subtle vertical hairline separating Ghost/Warp from Ring/Sub
+    g.drawVerticalLine(static_cast<int>(fxDeckBounds_.getX() + 305.0f),
+                       fxDeckBounds_.getY() + 12.0f,
+                       fxDeckBounds_.getBottom() - 12.0f);
 }
 
 void CratewarmerAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
@@ -1246,7 +1283,7 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
         tapeSpeedSwitch_.setBounds(x, dispY + 92, innerW, 21);
 
         placeKnob(*moduleKnobs_[0], x,      dispY + 126, 48, 50, 38); // bias
-        placeKnob(*moduleKnobs_[1], x + 51, dispY + 119, 52, 58, 46); // drive (primary charcoal hero!)
+        placeKnob(*moduleKnobs_[1], x + 51, dispY + 119, 52, 58, 46); // drive
         placeKnob(*moduleKnobs_[5], x + 106,dispY + 126, 48, 50, 38); // comp
 
         placeKnob(*moduleKnobs_[2], x,      dispY + 188, 48, 50, 38); // low
@@ -1262,8 +1299,8 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
         samplerLcdDisplay_.setBounds(x, dispY, innerW, dispH);
         samplerModelSwitch_.setBounds(x, dispY + 66, innerW, 22);
 
-        placeKnob(*moduleKnobs_[6], x + 4,  dispY + 96, 70, 68);      // bits (primary charcoal)
-        placeKnob(*moduleKnobs_[7], x + 81, dispY + 96, 70, 68);      // rate (primary charcoal)
+        placeKnob(*moduleKnobs_[6], x + 4,  dispY + 96, 70, 68);      // bits
+        placeKnob(*moduleKnobs_[7], x + 81, dispY + 96, 70, 68);      // rate
 
         placeKnob(*moduleKnobs_[8], x,      dispY + 174, 48, 50, 38); // recon
         placeKnob(*moduleKnobs_[9], x + 53, dispY + 174, 48, 50, 38); // alias
@@ -1281,8 +1318,8 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
         tubeGlowDisplay_.setBounds(x, dispY, innerW, dispH);
         satModelCombo_.box->setBounds(x, dispY + 66, innerW, 22);
 
-        placeKnob(*moduleKnobs_[11], x + 6,  dispY + 106, 66, 62, 48); // drive (primary charcoal)
-        placeKnob(*moduleKnobs_[12], x + 83, dispY + 106, 66, 62, 48); // char (primary charcoal)
+        placeKnob(*moduleKnobs_[11], x + 6,  dispY + 106, 66, 62, 48); // drive
+        placeKnob(*moduleKnobs_[12], x + 83, dispY + 106, 66, 62, 48); // char
 
         placeKnob(*moduleKnobs_[13], x + 12, dispY + 188, 58, 52, 40); // even
         placeKnob(*moduleKnobs_[14], x + 85, dispY + 188, 58, 52, 40); // odd
@@ -1300,8 +1337,8 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
         placeKnob(*moduleKnobs_[16], x + 53, dispY + 98,  48, 52, 38); // mid
         placeKnob(*moduleKnobs_[17], x + 106,dispY + 98,  48, 52, 38); // high
 
-        placeKnob(*moduleKnobs_[18], x,      dispY + 164, 48, 54, 41); // hpf (primary charcoal)
-        placeKnob(*moduleKnobs_[19], x + 53, dispY + 164, 48, 54, 41); // lpf (primary charcoal)
+        placeKnob(*moduleKnobs_[18], x,      dispY + 164, 48, 54, 41); // hpf
+        placeKnob(*moduleKnobs_[19], x + 53, dispY + 164, 48, 54, 41); // lpf
         placeKnob(*moduleKnobs_[20], x + 106,dispY + 166, 48, 50, 37); // res
 
         placeKnob(*moduleKnobs_[21], x,      dispY + 232, 48, 50, 37); // mid hz
@@ -1317,7 +1354,7 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
         dynScHpfCombo_.box->setBounds(x + 54, dispY + 66, 57, 22);
         dynExtScBtn_.setBounds(x + 115, dispY + 66, 40, 22);
 
-        placeKnob(*moduleKnobs_[24], x + 8,  dispY + 98,  64, 62, 48); // comp (primary charcoal)
+        placeKnob(*moduleKnobs_[24], x + 8,  dispY + 98,  64, 62, 48); // comp
         placeKnob(*moduleKnobs_[27], x + 84, dispY + 104, 62, 52, 39); // density
 
         placeKnob(*moduleKnobs_[25], x + 4,  dispY + 176, 70, 66);     // attack
@@ -1326,23 +1363,29 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
         placeHorizontalFader(dynMixFader_, x + 4, dispY + 258, innerW - 8);
     }
 
-    // 5 — movement [28..33] + Seed LCD badge & one-click re-roll button
+    // 5 — movement [28..32] + Framed Noise Sub-Box (flavor dropdown + noise lvl fader) + Seed Re-Roll
     {
         const int x = colX(5) + 10;
         movementWaveDisplay_.setBounds(x, dispY, innerW, dispH);
-        movNoiseFlavorCombo_.box->setBounds(x, dispY + 66, innerW, 22);
 
-        placeKnob(*moduleKnobs_[28], x,      dispY + 98,  48, 52, 39); // wow (primary charcoal)
-        placeKnob(*moduleKnobs_[29], x + 53, dispY + 98,  48, 52, 38); // flut
-        placeKnob(*moduleKnobs_[30], x + 106,dispY + 98,  48, 52, 38); // drift
+        // Row 1 right under modulation wave LCD: wow | flut | drift
+        placeKnob(*moduleKnobs_[28], x,      dispY + 66, 48, 52, 39); // wow
+        placeKnob(*moduleKnobs_[29], x + 53, dispY + 66, 48, 52, 38); // flut
+        placeKnob(*moduleKnobs_[30], x + 106,dispY + 66, 48, 52, 38); // drift
 
-        placeKnob(*moduleKnobs_[31], x + 8,  dispY + 164, 64, 54, 41); // noise (primary charcoal)
-        placeKnob(*moduleKnobs_[32], x + 83, dispY + 166, 64, 50, 37); // jitter
+        // Row 2: Framed Noise sub-box clearly pairing flavor selector + noise level fader!
+        movNoiseBoxBounds_ = { static_cast<float>(x), static_cast<float>(dispY + 124),
+                               static_cast<float>(innerW), 64.0f };
+        movNoiseFlavorCombo_.box->setBounds(x + 6, dispY + 130, innerW - 12, 21);
+        placeHorizontalFader(movNoiseFader_, x + 6, dispY + 156, innerW - 12);
 
-        placeKnob(*moduleKnobs_[33], x + 6,  dispY + 230, 60, 52, 39); // width
+        // Row 3: jitter | width
+        placeKnob(*moduleKnobs_[31], x + 8,  dispY + 198, 64, 52, 38); // jitter
+        placeKnob(*moduleKnobs_[32], x + 83, dispY + 198, 64, 52, 38); // width
 
-        movSeedLabel_.setBounds(x + 76, dispY + 231, 78, 12);
-        movSeedControl_.setBounds(x + 76, dispY + 247, 78, 24);
+        // Row 4: clean horizontal Seed readout + re-roll button
+        movSeedLabel_.setBounds(x + 4, dispY + 266, 36, 20);
+        movSeedControl_.setBounds(x + 44, dispY + 264, innerW - 48, 24);
     }
 }
 
@@ -1375,8 +1418,8 @@ void CratewarmerAudioProcessorEditor::resized()
     pitchModeSwitch_.setBounds(334, 77, 136, 24);
     pitchSemiStepper_.setBounds(480, 77, 96, 24);
 
-    placeKnob(*pitchKnobs_[0], 586, 62, 64, 52, 39); // cents (bipolar)
-    placeKnob(*pitchKnobs_[1], 658, 62, 64, 52, 39); // formant (bipolar)
+    placeKnob(*pitchKnobs_[0], 586, 62, 64, 52, 39); // cents
+    placeKnob(*pitchKnobs_[1], 658, 62, 64, 52, 39); // formant
 
     autoTuneBoxBounds_ = { 732.0f, 64.0f, 278.0f, 46.0f };
     pitchKeyCombo_.box->setBounds(740, 82, 50, 21);
@@ -1403,27 +1446,29 @@ void CratewarmerAudioProcessorEditor::resized()
         topLabels_[i + 1]->setBounds(cx - 36, 535, 72, 12);
     }
 
-    // Dark Charcoal FX Island: fx sync combo + ghost, ring, warp, sub
+    // Dark Charcoal FX Island: left timing bay (88 px) + [ghost, warp] | [ring, sub]
     fxDeckBounds_ = { 162.0f, 554.0f, 522.0f, 74.0f };
-    fxSyncCombo_.box->setBounds(170, 582, 48, 24);
+    fxSyncToggle_.setBounds(169, 559, 74, 18);
+    fxFreeMsSlider_.setBounds(173, 578, 66, 46); // compact rotary knob + 220 ms LCD readout below!
+    fxDivCombo_.setBounds(169, 588, 74, 24);     // spacious synced division dropdown (zero truncation!)
 
-    const int fxStartX = 234;
-    const int fxStep = 111;
+    // Ghost & Warp on left of hairline (x = 250..467), Ring & Sub on right of hairline (x = 467..684)
+    const int fxCenters[4] = { 304, 412, 522, 630 };
     for (size_t i = 0; i < 4; ++i)
     {
-        const int cx = fxStartX + static_cast<int>(i) * fxStep + 52;
+        const int cx = fxCenters[i];
         topSliders_[i + 6]->setBounds(cx - 25, 558, 50, 46);
         topLabels_[i + 6]->setBounds(cx - 36, 606, 72, 12);
     }
 
-    // Metering, Headroom, 3-Way Icon Stereo Switch, Vertical Console Faders & Stereo LED Bar
+    // Metering, 3-Way Auto-Gain (off | punch | 0db), Clip, 3-Way Icon Stereo Switch, Vertical Faders & LED Bar
     vuL_.setBounds(698, 488, 114, 74);
     vuR_.setBounds(820, 488, 114, 74);
     outputTelemetry_.setBounds(698, 566, 236, 32);
 
-    autoGainBtn_.setBounds(698, 603, 58, 23);
-    softClipBtn_.setBounds(760, 603, 56, 23);
-    stereoSwitch_.setBounds(821, 603, 113, 23);
+    autoGainSwitch_.setBounds(698, 603, 94, 23);
+    softClipBtn_.setBounds(795, 603, 46, 23);
+    stereoSwitch_.setBounds(844, 603, 90, 23);
 
     inputTrimLabel_.setBounds(944, 485, 42, 12);
     inputTrimSlider_.setBounds(944, 498, 42, 128);
@@ -1432,8 +1477,6 @@ void CratewarmerAudioProcessorEditor::resized()
     outputGainSlider_.setBounds(992, 498, 42, 128);
 
     ledMeter_.setBounds(1042, 488, 50, 138);
-
-    rebuildCachedBackground();
 
     if (presetOverlay_)
         presetOverlay_->setBounds(getLocalBounds());

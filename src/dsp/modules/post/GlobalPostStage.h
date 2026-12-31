@@ -13,11 +13,12 @@ namespace cratewarmer::dsp
 {
 enum class FxSyncMode
 {
-    Free = 0,   // Free-running 220 ms ghost grain & Hz warp LFO
+    Free = 0,   // Free-running ms ghost grain (fxFreeMs) & proportional warp LFO
     Div1_16 = 1,// 1/16 note ghost grain & 1-beat warp LFO
     Div1_8 = 2, // 1/8 note ghost grain & 2-beat warp LFO
     Div1_8D = 3,// Dotted 1/8 note ghost grain & 3-beat warp LFO
-    Div1_4 = 4  // 1/4 note ghost grain & 4-beat (1 bar) warp LFO
+    Div1_4 = 4, // 1/4 note ghost grain & 4-beat (1 bar) warp LFO
+    Div1_2 = 5  // 1/2 note ghost grain & 8-beat (2 bar) warp LFO
 };
 
 struct GlobalPostParams
@@ -34,6 +35,7 @@ struct GlobalPostParams
     uint32_t seed = 1987;
     HqMode hqMode = HqMode::Off1x;
     FxSyncMode syncMode = FxSyncMode::Free;
+    float fxFreeMs = 220.0f; // 40 .. 1000 ms (used when syncMode == Free)
     double hostBpm = 120.0;
 };
 

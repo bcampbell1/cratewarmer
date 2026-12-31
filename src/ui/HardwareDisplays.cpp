@@ -193,14 +193,14 @@ void SegmentedSwitch::paint(juce::Graphics& g)
                                       : (dark ? juce::Colour(0xff8e9398) : juce::Colour(0xff4e5154));
 
             g.setColour(txtCol);
-            const auto font = makeRetroFont(8.4f, true);
+            const auto font = makeRetroFont(segW < 32.0f ? 7.7f : 8.4f, true);
             g.setFont(font);
 
             if (iconPainter)
             {
-                const float iconW = (i == 0) ? 13.0f : (i == 1 ? 11.0f : 9.0f);
+                const float iconW = (i == 0) ? 12.0f : (i == 1 ? 10.0f : 8.5f);
                 const float txtW = juce::GlyphArrangement::getStringWidth(font, labels_[i]);
-                const float gap = 2.5f;
+                const float gap = (segW < 32.0f) ? 1.8f : 2.5f;
                 const float totalW = iconW + gap + txtW;
                 const float startX = segRect.getCentreX() - totalW * 0.5f;
                 const juce::Rectangle<float> iconRect(startX, segRect.getCentreY() - 5.0f, iconW, 10.0f);
@@ -753,14 +753,14 @@ void OutputTelemetryDisplay::setTelemetry(float peakLinear,
                                           float rmsLinear,
                                           float autoGainDb,
                                           float clipAmount,
-                                          bool autoGainOn,
+                                          int autoGainMode,
                                           bool softClipOn)
 {
     peakInstDb_ = (peakLinear > 1.0e-5f) ? (20.0f * std::log10(peakLinear)) : -60.0f;
     rmsDb_ = (rmsLinear > 1.0e-5f) ? (20.0f * std::log10(rmsLinear)) : -60.0f;
     autoGainDb_ = autoGainDb;
     clipAmt_ = clipAmount;
-    autoGainOn_ = autoGainOn;
+    autoGainMode_ = autoGainMode;
     softClipOn_ = softClipOn;
 
     if (peakInstDb_ >= peakHoldDb_) { peakHoldDb_ = peakInstDb_; peakHoldTimer_ = 60; }
@@ -828,10 +828,11 @@ void OutputTelemetryDisplay::paint(juce::Graphics& g)
         g.setColour(Palette::kAmber);
         g.drawText("soft ceil", x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
     }
-    else if (autoGainOn_)
+    else if (autoGainMode_ > 0)
     {
-        const juce::String agTxt = "auto " + juce::String(autoGainDb_ >= 0.0f ? "+" : "") + juce::String(autoGainDb_, 1) + "db";
-        g.setColour(std::abs(autoGainDb_) > 0.3f ? Palette::kAmber : Palette::kTealMuted);
+        const juce::String modePrefix = (autoGainMode_ == 1) ? "pnch " : "0db ";
+        const juce::String agTxt = modePrefix + juce::String(autoGainDb_ >= 0.0f ? "+" : "") + juce::String(autoGainDb_, 1) + "db";
+        g.setColour(autoGainMode_ == 1 ? Palette::kAmber : Palette::kTeal);
         g.drawText(agTxt, x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
     }
     else

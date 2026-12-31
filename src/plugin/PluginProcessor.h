@@ -95,6 +95,7 @@ private:
     std::atomic<float>* stereoModeParam_ = nullptr;
     std::atomic<float>* hqModeParam_ = nullptr;
     std::atomic<float>* fxSyncParam_ = nullptr;
+    std::atomic<float>* fxFreeMsParam_ = nullptr;
 
     // Global post-chain controls
     std::atomic<float>* macroTextureParam_ = nullptr;

@@ -13,6 +13,7 @@ inline constexpr const char* kSoftClip = "soft_clip";
 inline constexpr const char* kStereoMode = "stereo_mode";
 inline constexpr const char* kHqMode = "hq_mode";
 inline constexpr const char* kFxSync = "fx_sync";
+inline constexpr const char* kFxFreeMs = "fx_free_ms";
 
 // Global Post-Chain Controls (independent of module power switches!)
 inline constexpr const char* kMacroTexture = "macro_texture";

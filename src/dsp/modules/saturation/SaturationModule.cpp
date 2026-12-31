@@ -81,7 +81,12 @@ double SaturationModule::shapeSample(SaturationModel model,
                                      double odd,
                                      bool use4x) noexcept
 {
-    const double preGain = 1.0 + drive * (model == SaturationModel::Console ? 2.2 : 5.5);
+    // True analog input drive gain (-6.0 dB .. +24.0 dB, 0.20 = 0.0 dB nominal).
+    const double driveDb = -6.0 + drive * 30.0;
+    const double driveLin = std::pow(10.0, driveDb / 20.0);
+    const double consoleScale = (model == SaturationModel::Console) ? 0.34 : 0.62;
+    const double preGain = std::clamp(0.5 + 0.5 * std::min(driveLin, 1.0) + std::max(0.0, driveLin - 1.0) * consoleScale,
+                                      0.50, 12.0);
     // Gate asymmetry smoothly near exact silence so idle/reset tracks never emit a DC step thump.
     const double bias = even * (0.18 + character * 0.20) * std::tanh(std::abs(x) * 8.0);
     const double oddBoost = 1.0 + odd * 1.4;

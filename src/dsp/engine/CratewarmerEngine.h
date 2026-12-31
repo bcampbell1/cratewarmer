@@ -75,6 +75,13 @@ enum class StereoMode
     Mono = 2      // Full L+R mono compatibility check
 };
 
+enum class AutoGainMode
+{
+    Off = 0,   // Raw gain staging (no automatic RMS trim)
+    Punch = 1, // Musical ~68% RMS compensation + ~+1.5 dB perceptual lift without clipping (default)
+    Unity = 2  // Strict 0.0 dB RMS loudness match for honest mastering A/B
+};
+
 struct MeterSnapshot
 {
     float peakL = 0.0f;
@@ -108,11 +115,12 @@ public:
         float outputGainDb = 0.0f;
         float mix = 1.0f;
         bool bypassed = false;
-        bool autoGain = true;
+        AutoGainMode autoGainMode = AutoGainMode::Punch;
         bool softClip = true;
         StereoMode stereoMode = StereoMode::Stereo;
         HqMode hqMode = HqMode::Off1x;
         FxSyncMode fxSync = FxSyncMode::Free;
+        float fxFreeMs = 220.0f;
         double hostBpm = 120.0;
 
         RoutingConfig routing = RoutingConfig::ClassicConsole;

@@ -59,6 +59,7 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     stereoModeParam_ = apvts_.getRawParameterValue(params::kStereoMode);
     hqModeParam_ = apvts_.getRawParameterValue(params::kHqMode);
     fxSyncParam_ = apvts_.getRawParameterValue(params::kFxSync);
+    fxFreeMsParam_ = apvts_.getRawParameterValue(params::kFxFreeMs);
 
     macroTextureParam_ = apvts_.getRawParameterValue(params::kMacroTexture);
     macroWarmthParam_ = apvts_.getRawParameterValue(params::kMacroWarmth);
@@ -182,6 +183,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
             juce::NormalisableRange<float>{ 0.0f, 1.0f, 0.001f }, def,
             juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat));
     };
+    auto driveDbFormat = [](float value, int) {
+        const float db = -6.0f + value * 30.0f;
+        return (db >= 0.05f ? "+" : "") + juce::String(db, 1) + " db";
+    };
+    auto driveParam = [&](const char* id, const char* name, float def) {
+        return std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID{ id, 1 }, name,
+            juce::NormalisableRange<float>{ 0.0f, 1.0f, 0.001f }, def,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction(driveDbFormat));
+    };
 
     // Global
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -206,7 +217,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
             "Custom"
         },
         0));
-    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kAutoGain, 1 }, "Auto Gain", true));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kAutoGain, 1 }, "Auto Gain",
+        juce::StringArray{ "Off", "Punch", "Unity" }, 1));
     layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kSoftClip, 1 }, "Soft Clip", true));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kStereoMode, 1 }, "Stereo Mode",
@@ -216,7 +229,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
         juce::StringArray{ "1x", "2x", "4x" }, 0));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kFxSync, 1 }, "FX Tempo Sync",
-        juce::StringArray{ "Free", "1/16", "1/8", "1/8d", "1/4" }, 0));
+        juce::StringArray{ "Free", "1/16", "1/8", "1/8d", "1/4", "1/2" }, 0));
+    juce::NormalisableRange<float> fxMsRange{ 40.0f, 1000.0f, 1.0f };
+    fxMsRange.setSkewForCentre(220.0f);
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kFxFreeMs, 1 }, "FX Free Time", fxMsRange, 220.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+            return juce::String(static_cast<int>(std::lround(v))) + " ms";
+        })));
 
     // Global Post-Chain Controls (independent of module power switches; clean/neutral by default!)
     layout.push_back(pctParam(params::kMacroTexture, "Texture", 0.50f));
@@ -240,7 +260,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kTapeSpeed, 1 }, "Tape Speed",
         juce::StringArray{ "7.5 ips", "15 ips", "30 ips" }, 1));
-    layout.push_back(pctParam(params::kTapeDrive, "Tape Drive", 0.25f));
+    layout.push_back(driveParam(params::kTapeDrive, "Tape Drive", 0.25f));
     layout.push_back(pctParam(params::kTapeBias, "Tape Bias", 0.50f));
     layout.push_back(pctParam(params::kTapeHarmonics, "Tape Harmonics", 0.30f));
     layout.push_back(pctParam(params::kTapeLowEmph, "Tape Low Emph", 0.30f));
@@ -277,7 +297,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kSatModel, 1 }, "Saturation Model",
         juce::StringArray{ "Tube", "Transformer", "Transistor", "Console" }, 0));
-    layout.push_back(pctParam(params::kSatDrive, "Sat Drive", 0.20f));
+    layout.push_back(driveParam(params::kSatDrive, "Sat Drive", 0.20f));
     layout.push_back(pctParam(params::kSatCharacter, "Sat Character", 0.45f));
     layout.push_back(pctParam(params::kSatEven, "Sat Even", 0.30f));
     layout.push_back(pctParam(params::kSatOdd, "Sat Odd", 0.25f));
@@ -452,14 +472,16 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
         juce::jlimit(0, 6, static_cast<int>(std::lround(loadParam(routingParam_, 0.0f)))));
     for (size_t i = 0; i < 6; ++i)
         p.customOrder[i] = customOrder_[i].load(std::memory_order_relaxed);
-    p.autoGain = loadParam(autoGainParam_, 1.0f) >= 0.5f;
+    p.autoGainMode = static_cast<dsp::AutoGainMode>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(autoGainParam_, 1.0f)))));
     p.softClip = loadParam(softClipParam_, 1.0f) >= 0.5f;
     p.stereoMode = static_cast<dsp::StereoMode>(
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(stereoModeParam_, 0.0f)))));
     p.hqMode = static_cast<dsp::HqMode>(
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(hqModeParam_, 0.0f)))));
     p.fxSync = static_cast<dsp::FxSyncMode>(
-        juce::jlimit(0, 4, static_cast<int>(std::lround(loadParam(fxSyncParam_, 0.0f)))));
+        juce::jlimit(0, 5, static_cast<int>(std::lround(loadParam(fxSyncParam_, 0.0f)))));
+    p.fxFreeMs = loadParam(fxFreeMsParam_, 220.0f);
     p.hostBpm = hostBpm_;
 
     p.macros.texture = loadParam(macroTextureParam_, 0.50f);

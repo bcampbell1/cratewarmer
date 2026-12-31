@@ -203,6 +203,7 @@ void CratewarmerEngine::setParams(const Params& params) noexcept
     post.seed = params.movement.seed;
     post.hqMode = params.hqMode;
     post.syncMode = params.fxSync;
+    post.fxFreeMs = params.fxFreeMs;
     post.hostBpm = params.hostBpm;
     globalPost_.setParams(post);
 }
@@ -398,18 +399,34 @@ void CratewarmerEngine::process(float* const* channelData,
         inPowerState_ = frameInSq * (1.0 - autoGainEnvCoeff_) + inPowerState_ * autoGainEnvCoeff_;
         wetPowerState_ = frameWetSq * (1.0 - autoGainEnvCoeff_) + wetPowerState_ * autoGainEnvCoeff_;
 
+        const bool autoGainEnabled = (currentParams_.autoGainMode != AutoGainMode::Off);
         double targetAutoGain = 1.0;
-        if (currentParams_.autoGain && anyProcessingActive)
+        if (autoGainEnabled && anyProcessingActive)
         {
             const double inRms = std::sqrt(std::max(0.0, inPowerState_));
             const double wetRms = std::sqrt(std::max(0.0, wetPowerState_));
             if (inRms > 0.003 && wetRms > 0.003)
-                targetAutoGain = std::clamp(inRms / wetRms, 0.25, 1.585); // -12 dB .. +4 dB
+            {
+                const double unityRatio = inRms / wetRms;
+                if (currentParams_.autoGainMode == AutoGainMode::Unity)
+                {
+                    targetAutoGain = std::clamp(unityRatio, 0.25, 1.585); // -12 dB .. +4 dB strict 0 dB match
+                }
+                else // AutoGainMode::Punch: musical partial compensation + ~+1.25 dB perceptual fullness!
+                {
+                    constexpr double kPunchLift = 1.1547819847; // +1.25 dB gentle lift
+                    const double expFactor = (unityRatio < 1.0) ? 0.84 : 0.72;
+                    const double partialMatch = std::pow(unityRatio, expFactor);
+                    targetAutoGain = std::clamp(partialMatch * kPunchLift, 0.30, 1.445); // -10.5 dB .. +3.2 dB
+                }
+            }
             else
+            {
                 targetAutoGain = autoGainLinear_; // hold smoothly during quiet tails/pauses
+            }
         }
         autoGainLinear_ = targetAutoGain * (1.0 - autoGainSmoothCoeff_) + autoGainLinear_ * autoGainSmoothCoeff_;
-        const float effectiveAutoGain = (currentParams_.autoGain && anyProcessingActive)
+        const float effectiveAutoGain = (autoGainEnabled && anyProcessingActive)
                                       ? static_cast<float>(autoGainLinear_)
                                       : 1.0f;
 
@@ -511,7 +528,7 @@ void CratewarmerEngine::process(float* const* channelData,
     rmsR_.store(static_cast<float>(std::sqrt(std::max(0.0, rmsPowerR_))), std::memory_order_relaxed);
     vuL_.store(static_cast<float>(vuStateL_), std::memory_order_relaxed);
     vuR_.store(static_cast<float>(vuStateR_), std::memory_order_relaxed);
-    const float agDb = (currentParams_.autoGain && anyProcessingActive)
+    const float agDb = (currentParams_.autoGainMode != AutoGainMode::Off && anyProcessingActive)
                      ? static_cast<float>(20.0 * std::log10(std::max(1.0e-4, autoGainLinear_)))
                      : 0.0f;
     autoGainDb_.store(agDb, std::memory_order_relaxed);

@@ -468,21 +468,21 @@ void CratewarmerLookAndFeel::drawToggleButton(juce::Graphics& g,
     g.setColour(isOn ? juce::Colour(0xff6b6860) : Palette::kLightKeyBorder);
     g.drawRoundedRectangle(pill, 3.0f, 1.0f);
 
-    const float dotR = 2.7f;
-    const float dotX = pill.getX() + 9.0f;
+    const float dotR = 2.5f;
+    const float dotX = pill.getX() + (pill.getWidth() < 50.0f ? 7.0f : 9.0f);
     const float dotY = pill.getCentreY();
     if (isOn)
     {
         g.setColour(Palette::kCrimsonBright.withAlpha(0.35f));
-        g.fillEllipse(dotX - 4.8f, dotY - 4.8f, 9.6f, 9.6f);
+        g.fillEllipse(dotX - 4.5f, dotY - 4.5f, 9.0f, 9.0f);
     }
     g.setColour(isOn ? Palette::kCrimsonBright : juce::Colour(0xff969288));
     g.fillEllipse(dotX - dotR, dotY - dotR, dotR * 2.0f, dotR * 2.0f);
 
     g.setColour(isOn ? Palette::kInkDark : Palette::kInkSub);
-    g.setFont(makeRetroFont(8.8f, true));
+    g.setFont(makeRetroFont(pill.getWidth() < 50.0f ? 8.3f : 8.8f, true));
     g.drawText(button.getButtonText(),
-               pill.withLeft(dotX + 5.5f).toNearestInt(),
+               pill.withLeft(dotX + 5.0f).toNearestInt(),
                juce::Justification::centredLeft, false);
 }
 

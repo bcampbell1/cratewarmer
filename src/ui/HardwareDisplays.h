@@ -180,7 +180,7 @@ public:
                       float rmsLinear,
                       float autoGainDb,
                       float clipAmount,
-                      bool autoGainOn,
+                      int autoGainMode,
                       bool softClipOn);
     void resetHold();
     std::function<void()> onResetClicked;
@@ -195,7 +195,7 @@ private:
     float rmsDb_ = -60.0f;
     float autoGainDb_ = 0.0f;
     float clipAmt_ = 0.0f;
-    bool autoGainOn_ = true;
+    int autoGainMode_ = 1;
     bool softClipOn_ = true;
     bool clipLatched_ = false;
 };
