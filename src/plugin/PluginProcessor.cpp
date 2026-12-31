@@ -11,7 +11,7 @@ namespace chonkbox
 namespace
 {
 constexpr int kMaxSupportedChannels = 2;
-constexpr int kStateSchemaVersion = 2;
+constexpr int kStateSchemaVersion = 3;
 } // namespace
 
 ChonkboxAudioProcessor::ChonkboxAudioProcessor()
@@ -25,6 +25,17 @@ ChonkboxAudioProcessor::ChonkboxAudioProcessor()
     mixParam_ = apvts_.getRawParameterValue(params::kMix);
     bypassParam_ = apvts_.getRawParameterValue(params::kBypass);
 
+    tapeEnabledParam_ = apvts_.getRawParameterValue(params::kTapeEnabled);
+    tapePersonalityParam_ = apvts_.getRawParameterValue(params::kTapePersonality);
+    tapeSpeedParam_ = apvts_.getRawParameterValue(params::kTapeSpeed);
+    tapeDriveParam_ = apvts_.getRawParameterValue(params::kTapeDrive);
+    tapeBiasParam_ = apvts_.getRawParameterValue(params::kTapeBias);
+    tapeHarmonicsParam_ = apvts_.getRawParameterValue(params::kTapeHarmonics);
+    tapeLowEmphParam_ = apvts_.getRawParameterValue(params::kTapeLowEmph);
+    tapeHighEmphParam_ = apvts_.getRawParameterValue(params::kTapeHighEmph);
+    tapeCompParam_ = apvts_.getRawParameterValue(params::kTapeComp);
+    tapeMixParam_ = apvts_.getRawParameterValue(params::kTapeMix);
+
     samplerEnabledParam_ = apvts_.getRawParameterValue(params::kSamplerEnabled);
     samplerModelParam_ = apvts_.getRawParameterValue(params::kSamplerModel);
     samplerBitDepthParam_ = apvts_.getRawParameterValue(params::kSamplerBitDepth);
@@ -33,6 +44,40 @@ ChonkboxAudioProcessor::ChonkboxAudioProcessor()
     samplerAliasParam_ = apvts_.getRawParameterValue(params::kSamplerAlias);
     samplerQuantModeParam_ = apvts_.getRawParameterValue(params::kSamplerQuantMode);
     sp1200OutModeParam_ = apvts_.getRawParameterValue(params::kSp1200OutMode);
+
+    satEnabledParam_ = apvts_.getRawParameterValue(params::kSatEnabled);
+    satModelParam_ = apvts_.getRawParameterValue(params::kSatModel);
+    satDriveParam_ = apvts_.getRawParameterValue(params::kSatDrive);
+    satCharacterParam_ = apvts_.getRawParameterValue(params::kSatCharacter);
+    satEvenParam_ = apvts_.getRawParameterValue(params::kSatEven);
+    satOddParam_ = apvts_.getRawParameterValue(params::kSatOdd);
+    satMixParam_ = apvts_.getRawParameterValue(params::kSatMix);
+
+    toneEnabledParam_ = apvts_.getRawParameterValue(params::kToneEnabled);
+    tonePlacementParam_ = apvts_.getRawParameterValue(params::kTonePlacement);
+    toneLowDbParam_ = apvts_.getRawParameterValue(params::kToneLowDb);
+    toneMidDbParam_ = apvts_.getRawParameterValue(params::kToneMidDb);
+    toneHighDbParam_ = apvts_.getRawParameterValue(params::kToneHighDb);
+    toneHpfHzParam_ = apvts_.getRawParameterValue(params::kToneHpfHz);
+    toneLpfHzParam_ = apvts_.getRawParameterValue(params::kToneLpfHz);
+    toneLowEmphParam_ = apvts_.getRawParameterValue(params::kToneLowEmph);
+    toneHfSoftenParam_ = apvts_.getRawParameterValue(params::kToneHfSoften);
+
+    dynEnabledParam_ = apvts_.getRawParameterValue(params::kDynEnabled);
+    dynCompParam_ = apvts_.getRawParameterValue(params::kDynComp);
+    dynAttackMsParam_ = apvts_.getRawParameterValue(params::kDynAttackMs);
+    dynReleaseMsParam_ = apvts_.getRawParameterValue(params::kDynReleaseMs);
+    dynDensityParam_ = apvts_.getRawParameterValue(params::kDynDensity);
+    dynMixParam_ = apvts_.getRawParameterValue(params::kDynMix);
+
+    movEnabledParam_ = apvts_.getRawParameterValue(params::kMovEnabled);
+    movWowParam_ = apvts_.getRawParameterValue(params::kMovWow);
+    movFlutterParam_ = apvts_.getRawParameterValue(params::kMovFlutter);
+    movDriftParam_ = apvts_.getRawParameterValue(params::kMovDrift);
+    movNoiseParam_ = apvts_.getRawParameterValue(params::kMovNoise);
+    movClockInstabParam_ = apvts_.getRawParameterValue(params::kMovClockInstab);
+    movWidthParam_ = apvts_.getRawParameterValue(params::kMovWidth);
+    movSeedParam_ = apvts_.getRawParameterValue(params::kMovSeed);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::createParameterLayout()
@@ -44,99 +89,148 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
             return juce::String("-inf dB");
         return juce::String(value, 1) + " dB";
     };
+    auto eqDbFormat = [](float value, int) { return juce::String(value, 1) + " dB"; };
+    auto percentFormat = [](float value, int) { return juce::String(static_cast<int>(std::lround(value * 100.0f))) + " %"; };
+    auto bitFormat = [](float value, int) { return juce::String(value, 1) + " bit"; };
+    auto khzFormat = [](float value, int) { return juce::String(value / 1000.0f, 2) + " kHz"; };
+    auto hzFormat = [](float value, int) {
+        return value >= 1000.0f ? (juce::String(value / 1000.0f, 1) + " kHz")
+                                : (juce::String(static_cast<int>(std::lround(value))) + " Hz");
+    };
+    auto msFormat = [](float value, int) { return juce::String(value, 1) + " ms"; };
 
-    auto percentFormat = [](float value, int) {
-        return juce::String(static_cast<int>(std::lround(value * 100.0f))) + " %";
+    auto pctParam = [&](const char* id, const char* name, float def) {
+        return std::make_unique<juce::AudioParameterFloat>(
+            juce::ParameterID{ id, 1 }, name,
+            juce::NormalisableRange<float>{ 0.0f, 1.0f, 0.001f }, def,
+            juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat));
     };
 
-    auto bitFormat = [](float value, int) {
-        return juce::String(value, 1) + " bit";
-    };
-
-    auto khzFormat = [](float value, int) {
-        return juce::String(value / 1000.0f, 2) + " kHz";
-    };
-
+    // Global
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ params::kInputGainDb, 1 },
-        "Input Gain",
-        juce::NormalisableRange<float>{ dsp::kMinGainDb, dsp::kMaxGainDb, 0.1f },
-        0.0f,
+        juce::ParameterID{ params::kInputGainDb, 1 }, "Input Gain",
+        juce::NormalisableRange<float>{ dsp::kMinGainDb, dsp::kMaxGainDb, 0.1f }, 0.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(dbFormat)));
-
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ params::kOutputGainDb, 1 },
-        "Output Gain",
-        juce::NormalisableRange<float>{ dsp::kMinGainDb, dsp::kMaxGainDb, 0.1f },
-        0.0f,
+        juce::ParameterID{ params::kOutputGainDb, 1 }, "Output Gain",
+        juce::NormalisableRange<float>{ dsp::kMinGainDb, dsp::kMaxGainDb, 0.1f }, 0.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(dbFormat)));
+    layout.push_back(pctParam(params::kMix, "Mix", 1.0f));
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kBypass, 1 }, "Bypass", false));
 
-    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ params::kMix, 1 },
-        "Mix",
-        juce::NormalisableRange<float>{ 0.0f, 1.0f, 0.001f },
-        1.0f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
-
-    layout.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{ params::kBypass, 1 },
-        "Bypass",
-        false));
-
-    layout.push_back(std::make_unique<juce::AudioParameterBool>(
-        juce::ParameterID{ params::kSamplerEnabled, 1 },
-        "Sampler On",
-        true));
-
+    // Module 01 — Tape
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kTapeEnabled, 1 }, "Tape On", true));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{ params::kSamplerModel, 1 },
-        "Sampler Model",
-        juce::StringArray{ "SP-1200", "MPC60", "S950" },
-        0));
+        juce::ParameterID{ params::kTapePersonality, 1 }, "Tape Personality",
+        juce::StringArray{ "Studio Tape", "Vintage Tape", "Saturated Tape" }, 1));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kTapeSpeed, 1 }, "Tape Speed",
+        juce::StringArray{ "7.5 ips", "15 ips", "30 ips" }, 1));
+    layout.push_back(pctParam(params::kTapeDrive, "Tape Drive", 0.25f));
+    layout.push_back(pctParam(params::kTapeBias, "Tape Bias", 0.50f));
+    layout.push_back(pctParam(params::kTapeHarmonics, "Tape Harmonics", 0.30f));
+    layout.push_back(pctParam(params::kTapeLowEmph, "Tape Low Emph", 0.30f));
+    layout.push_back(pctParam(params::kTapeHighEmph, "Tape High Emph", 0.50f));
+    layout.push_back(pctParam(params::kTapeComp, "Tape Comp", 0.20f));
+    layout.push_back(pctParam(params::kTapeMix, "Tape Mix", 0.80f));
 
+    // Module 02 — Sampler
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kSamplerEnabled, 1 }, "Sampler On", true));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kSamplerModel, 1 }, "Sampler Model",
+        juce::StringArray{ "SP-1200", "MPC60", "S950" }, 0));
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ params::kSamplerBitDepth, 1 },
-        "Bit Depth",
-        juce::NormalisableRange<float>{ 4.0f, 24.0f, 0.1f },
-        12.0f,
+        juce::ParameterID{ params::kSamplerBitDepth, 1 }, "Bit Depth",
+        juce::NormalisableRange<float>{ 4.0f, 24.0f, 0.1f }, 12.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(bitFormat)));
-
     juce::NormalisableRange<float> rateRange{ 7500.0f, 48000.0f, 10.0f };
     rateRange.setSkewForCentre(26040.0f);
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ params::kSamplerRateHz, 1 },
-        "Sample Rate",
-        rateRange,
-        26040.0f,
+        juce::ParameterID{ params::kSamplerRateHz, 1 }, "Sample Rate", rateRange, 26040.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(khzFormat)));
-
-    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ params::kSamplerRecon, 1 },
-        "Recon Filter",
-        juce::NormalisableRange<float>{ 0.0f, 1.0f, 0.001f },
-        0.65f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
-
-    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
-        juce::ParameterID{ params::kSamplerAlias, 1 },
-        "Aliasing",
-        juce::NormalisableRange<float>{ 0.0f, 1.0f, 0.001f },
-        0.50f,
-        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
-
+    layout.push_back(pctParam(params::kSamplerRecon, "Recon Filter", 0.65f));
+    layout.push_back(pctParam(params::kSamplerAlias, "Aliasing", 0.50f));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{ params::kSamplerQuantMode, 1 },
-        "Quantization",
-        juce::StringArray{ "Classic", "Mid-Rise", "Dithered", "Hard Clip" },
-        0));
-
+        juce::ParameterID{ params::kSamplerQuantMode, 1 }, "Quantization",
+        juce::StringArray{ "Classic", "Mid-Rise", "Dithered", "Hard Clip" }, 0));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
-        juce::ParameterID{ params::kSp1200OutMode, 1 },
-        "SP-1200 Output",
-        juce::StringArray{ "Out 1-2 (SSM2044)", "Out 3-6 (Static)", "Out 7-8 (Raw)" },
-        0));
+        juce::ParameterID{ params::kSp1200OutMode, 1 }, "SP-1200 Output",
+        juce::StringArray{ "Out 1-2 (SSM2044)", "Out 3-6 (Static)", "Out 7-8 (Raw)" }, 0));
+
+    // Module 03 — Saturation
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kSatEnabled, 1 }, "Saturation On", true));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kSatModel, 1 }, "Saturation Model",
+        juce::StringArray{ "Tube", "Transformer", "Transistor", "Console" }, 0));
+    layout.push_back(pctParam(params::kSatDrive, "Sat Drive", 0.20f));
+    layout.push_back(pctParam(params::kSatCharacter, "Sat Character", 0.45f));
+    layout.push_back(pctParam(params::kSatEven, "Sat Even", 0.30f));
+    layout.push_back(pctParam(params::kSatOdd, "Sat Odd", 0.25f));
+    layout.push_back(pctParam(params::kSatMix, "Sat Mix", 0.55f));
+
+    // Module 04 — Tone
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kToneEnabled, 1 }, "Tone On", true));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kTonePlacement, 1 }, "Tone Placement",
+        juce::StringArray{ "Pre", "Post", "Split" }, 2));
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kToneLowDb, 1 }, "Tone Low",
+        juce::NormalisableRange<float>{ -12.0f, 12.0f, 0.1f }, 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(eqDbFormat)));
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kToneMidDb, 1 }, "Tone Mid",
+        juce::NormalisableRange<float>{ -12.0f, 12.0f, 0.1f }, 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(eqDbFormat)));
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kToneHighDb, 1 }, "Tone High",
+        juce::NormalisableRange<float>{ -12.0f, 12.0f, 0.1f }, 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(eqDbFormat)));
+    juce::NormalisableRange<float> hpfRange{ 20.0f, 2000.0f, 1.0f };
+    hpfRange.setSkewForCentre(160.0f);
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kToneHpfHz, 1 }, "Tone HPF", hpfRange, 20.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(hzFormat)));
+    juce::NormalisableRange<float> lpfRange{ 800.0f, 20000.0f, 10.0f };
+    lpfRange.setSkewForCentre(6500.0f);
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kToneLpfHz, 1 }, "Tone LPF", lpfRange, 20000.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(hzFormat)));
+    layout.push_back(pctParam(params::kToneLowEmph, "Tone Low Emph", 0.15f));
+    layout.push_back(pctParam(params::kToneHfSoften, "Tone HF Soften", 0.10f));
+
+    // Module 05 — Dynamics
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kDynEnabled, 1 }, "Dynamics On", true));
+    layout.push_back(pctParam(params::kDynComp, "Comp", 0.20f));
+    juce::NormalisableRange<float> attRange{ 0.5f, 100.0f, 0.1f };
+    attRange.setSkewForCentre(15.0f);
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kDynAttackMs, 1 }, "Attack", attRange, 12.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(msFormat)));
+    juce::NormalisableRange<float> relRange{ 20.0f, 800.0f, 1.0f };
+    relRange.setSkewForCentre(160.0f);
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kDynReleaseMs, 1 }, "Release", relRange, 120.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(msFormat)));
+    layout.push_back(pctParam(params::kDynDensity, "Density", 0.25f));
+    layout.push_back(pctParam(params::kDynMix, "Dynamics Mix", 0.75f));
+
+    // Module 06 — Movement
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kMovEnabled, 1 }, "Movement On", true));
+    layout.push_back(pctParam(params::kMovWow, "Wow", 0.0f));
+    layout.push_back(pctParam(params::kMovFlutter, "Flutter", 0.0f));
+    layout.push_back(pctParam(params::kMovDrift, "Drift", 0.0f));
+    layout.push_back(pctParam(params::kMovNoise, "Noise", 0.0f));
+    layout.push_back(pctParam(params::kMovClockInstab, "Clock Instability", 0.0f));
+    layout.push_back(pctParam(params::kMovWidth, "Stereo Width", 0.50f));
+    layout.push_back(std::make_unique<juce::AudioParameterInt>(
+        juce::ParameterID{ params::kMovSeed, 1 }, "Movement Seed", 1, 9999, 1987));
 
     return { layout.begin(), layout.end() };
+}
+
+float ChonkboxAudioProcessor::loadParam(const std::atomic<float>* p, float fallback) const noexcept
+{
+    return p != nullptr ? p->load(std::memory_order_relaxed) : fallback;
 }
 
 void ChonkboxAudioProcessor::prepareToPlay(double sampleRate, int samplesPerBlock)
@@ -156,10 +250,8 @@ bool ChonkboxAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) 
 {
     const auto mainIn = layouts.getMainInputChannelSet();
     const auto mainOut = layouts.getMainOutputChannelSet();
-
     if (mainIn != mainOut)
         return false;
-
     return mainOut == juce::AudioChannelSet::mono()
         || mainOut == juce::AudioChannelSet::stereo();
 }
@@ -167,25 +259,71 @@ bool ChonkboxAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) 
 void ChonkboxAudioProcessor::syncEngineParams() noexcept
 {
     dsp::ChonkboxEngine::Params p;
-    p.inputGainDb = inputGainParam_ != nullptr ? inputGainParam_->load(std::memory_order_relaxed) : 0.0f;
-    p.outputGainDb = outputGainParam_ != nullptr ? outputGainParam_->load(std::memory_order_relaxed) : 0.0f;
-    p.mix = mixParam_ != nullptr ? mixParam_->load(std::memory_order_relaxed) : 1.0f;
-    p.bypassed = bypassParam_ != nullptr && bypassParam_->load(std::memory_order_relaxed) >= 0.5f;
+    p.inputGainDb = loadParam(inputGainParam_, 0.0f);
+    p.outputGainDb = loadParam(outputGainParam_, 0.0f);
+    p.mix = loadParam(mixParam_, 1.0f);
+    p.bypassed = loadParam(bypassParam_, 0.0f) >= 0.5f;
 
-    p.sampler.enabled = samplerEnabledParam_ == nullptr || samplerEnabledParam_->load(std::memory_order_relaxed) >= 0.5f;
-    const int modelIdx = samplerModelParam_ != nullptr ? static_cast<int>(std::lround(samplerModelParam_->load(std::memory_order_relaxed))) : 0;
-    p.sampler.model = static_cast<dsp::SamplerModel>(juce::jlimit(0, 2, modelIdx));
+    p.tape.enabled = loadParam(tapeEnabledParam_, 1.0f) >= 0.5f;
+    p.tape.personality = static_cast<dsp::TapePersonality>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(tapePersonalityParam_, 1.0f)))));
+    p.tape.speed = static_cast<dsp::TapeSpeed>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(tapeSpeedParam_, 1.0f)))));
+    p.tape.drive = loadParam(tapeDriveParam_, 0.25f);
+    p.tape.bias = loadParam(tapeBiasParam_, 0.50f);
+    p.tape.harmonics = loadParam(tapeHarmonicsParam_, 0.30f);
+    p.tape.lowEmph = loadParam(tapeLowEmphParam_, 0.30f);
+    p.tape.highEmph = loadParam(tapeHighEmphParam_, 0.50f);
+    p.tape.comp = loadParam(tapeCompParam_, 0.20f);
+    p.tape.mix = loadParam(tapeMixParam_, 0.80f);
 
-    p.sampler.engine.bitDepth = samplerBitDepthParam_ != nullptr ? samplerBitDepthParam_->load(std::memory_order_relaxed) : 12.0f;
-    p.sampler.engine.sampleRateHz = samplerRateHzParam_ != nullptr ? samplerRateHzParam_->load(std::memory_order_relaxed) : 26040.0f;
-    p.sampler.engine.recon = samplerReconParam_ != nullptr ? samplerReconParam_->load(std::memory_order_relaxed) : 0.65f;
-    p.sampler.engine.alias = samplerAliasParam_ != nullptr ? samplerAliasParam_->load(std::memory_order_relaxed) : 0.50f;
+    p.sampler.enabled = loadParam(samplerEnabledParam_, 1.0f) >= 0.5f;
+    p.sampler.model = static_cast<dsp::SamplerModel>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(samplerModelParam_, 0.0f)))));
+    p.sampler.engine.bitDepth = loadParam(samplerBitDepthParam_, 12.0f);
+    p.sampler.engine.sampleRateHz = loadParam(samplerRateHzParam_, 26040.0f);
+    p.sampler.engine.recon = loadParam(samplerReconParam_, 0.65f);
+    p.sampler.engine.alias = loadParam(samplerAliasParam_, 0.50f);
+    p.sampler.engine.quantMode = static_cast<dsp::QuantizationMode>(
+        juce::jlimit(0, 3, static_cast<int>(std::lround(loadParam(samplerQuantModeParam_, 0.0f)))));
+    p.sampler.engine.spOutMode = static_cast<dsp::Sp1200OutputMode>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(sp1200OutModeParam_, 0.0f)))));
 
-    const int quantIdx = samplerQuantModeParam_ != nullptr ? static_cast<int>(std::lround(samplerQuantModeParam_->load(std::memory_order_relaxed))) : 0;
-    p.sampler.engine.quantMode = static_cast<dsp::QuantizationMode>(juce::jlimit(0, 3, quantIdx));
+    p.saturation.enabled = loadParam(satEnabledParam_, 1.0f) >= 0.5f;
+    p.saturation.model = static_cast<dsp::SaturationModel>(
+        juce::jlimit(0, 3, static_cast<int>(std::lround(loadParam(satModelParam_, 0.0f)))));
+    p.saturation.drive = loadParam(satDriveParam_, 0.20f);
+    p.saturation.character = loadParam(satCharacterParam_, 0.45f);
+    p.saturation.even = loadParam(satEvenParam_, 0.30f);
+    p.saturation.odd = loadParam(satOddParam_, 0.25f);
+    p.saturation.mix = loadParam(satMixParam_, 0.55f);
 
-    const int spOutIdx = sp1200OutModeParam_ != nullptr ? static_cast<int>(std::lround(sp1200OutModeParam_->load(std::memory_order_relaxed))) : 0;
-    p.sampler.engine.spOutMode = static_cast<dsp::Sp1200OutputMode>(juce::jlimit(0, 2, spOutIdx));
+    p.tone.enabled = loadParam(toneEnabledParam_, 1.0f) >= 0.5f;
+    p.tone.placement = static_cast<dsp::TonePlacement>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(tonePlacementParam_, 2.0f)))));
+    p.tone.lowDb = loadParam(toneLowDbParam_, 0.0f);
+    p.tone.midDb = loadParam(toneMidDbParam_, 0.0f);
+    p.tone.highDb = loadParam(toneHighDbParam_, 0.0f);
+    p.tone.hpfHz = loadParam(toneHpfHzParam_, 20.0f);
+    p.tone.lpfHz = loadParam(toneLpfHzParam_, 20000.0f);
+    p.tone.lowEmph = loadParam(toneLowEmphParam_, 0.15f);
+    p.tone.hfSoften = loadParam(toneHfSoftenParam_, 0.10f);
+
+    p.dynamics.enabled = loadParam(dynEnabledParam_, 1.0f) >= 0.5f;
+    p.dynamics.comp = loadParam(dynCompParam_, 0.20f);
+    p.dynamics.attackMs = loadParam(dynAttackMsParam_, 12.0f);
+    p.dynamics.releaseMs = loadParam(dynReleaseMsParam_, 120.0f);
+    p.dynamics.density = loadParam(dynDensityParam_, 0.25f);
+    p.dynamics.mix = loadParam(dynMixParam_, 0.75f);
+
+    p.movement.enabled = loadParam(movEnabledParam_, 1.0f) >= 0.5f;
+    p.movement.wow = loadParam(movWowParam_, 0.0f);
+    p.movement.flutter = loadParam(movFlutterParam_, 0.0f);
+    p.movement.drift = loadParam(movDriftParam_, 0.0f);
+    p.movement.noise = loadParam(movNoiseParam_, 0.0f);
+    p.movement.clockInstability = loadParam(movClockInstabParam_, 0.0f);
+    p.movement.width = loadParam(movWidthParam_, 0.50f);
+    p.movement.seed = static_cast<uint32_t>(juce::jlimit(1, 9999, static_cast<int>(std::lround(loadParam(movSeedParam_, 1987.0f)))));
 
     engine_.setParams(p);
 }

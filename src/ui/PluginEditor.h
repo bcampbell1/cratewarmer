@@ -3,15 +3,18 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <array>
 #include <memory>
+#include <vector>
 
 namespace chonkbox
 {
 class ChonkboxAudioProcessor;
 
 /**
- * Phase 2 hardware-themed editor: global gain/mix/bypass + full SAMPLER module bay.
+ * Functional Phase 3 audition editor with tabbed access to all 6 DSP modules.
  * Strictly displays "CHONKBOX" uppercase with no tagline.
+ * (Full single-panel vintage hardware GUI is scheduled for Phase 5.)
  */
 class ChonkboxAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                            private juce::Timer
@@ -24,58 +27,61 @@ public:
     void resized() override;
 
 private:
+    enum class ModuleTab
+    {
+        Tape = 0,
+        Sampler = 1,
+        Saturation = 2,
+        Tone = 3,
+        Dynamics = 4,
+        Movement = 5
+    };
+
+    struct ControlSlot
+    {
+        std::unique_ptr<juce::Label> label;
+        std::unique_ptr<juce::Slider> slider;
+        std::unique_ptr<juce::ComboBox> combo;
+        std::unique_ptr<juce::ToggleButton> toggle;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sliderAtt;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> comboAtt;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> buttonAtt;
+        ModuleTab tab = ModuleTab::Tape;
+    };
+
+    void addKnob(ModuleTab tab, const char* paramId, const juce::String& title);
+    void addChoice(ModuleTab tab, const char* paramId, const juce::String& title, const juce::StringArray& items);
+    void addToggle(ModuleTab tab, const char* paramId, const juce::String& title);
+    void setActiveTab(ModuleTab tab);
+    void layoutActiveTab();
     void timerCallback() override;
-    void updateLcdState();
 
     ChonkboxAudioProcessor& processor_;
+    ModuleTab activeTab_ = ModuleTab::Tape;
 
-    // Global controls
+    // Global top strip
     juce::Slider inputGainSlider_;
     juce::Slider mixSlider_;
     juce::Slider outputGainSlider_;
     juce::ToggleButton bypassButton_{ "BYPASS" };
-
     juce::Label inputLabel_{ {}, "INPUT" };
     juce::Label mixLabel_{ {}, "MIX" };
     juce::Label outputLabel_{ {}, "OUTPUT" };
 
-    // Sampler module controls
-    juce::ToggleButton samplerEnabledButton_{ "ON" };
-    juce::ComboBox modelBox_;
-    juce::Slider bitDepthSlider_;
-    juce::Slider sampleRateSlider_;
-    juce::Slider reconSlider_;
-    juce::Slider aliasSlider_;
-    juce::ComboBox quantModeBox_;
-    juce::ComboBox spOutModeBox_;
-
-    juce::Label bitDepthLabel_{ {}, "BIT DEPTH" };
-    juce::Label sampleRateLabel_{ {}, "SAMPLE RATE" };
-    juce::Label reconLabel_{ {}, "RECON" };
-    juce::Label aliasLabel_{ {}, "ALIAS" };
-    juce::Label quantLabel_{ {}, "QUANTIZATION" };
-    juce::Label spOutLabel_{ {}, "SP-1200 OUT" };
-
-    juce::String lcdModelText_{ "SP-1200" };
-    juce::String lcdSubText_{ "12-bit linear • 26.04 kHz" };
-
     using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
-
     std::unique_ptr<SliderAttachment> inputAttachment_;
     std::unique_ptr<SliderAttachment> mixAttachment_;
     std::unique_ptr<SliderAttachment> outputAttachment_;
     std::unique_ptr<ButtonAttachment> bypassAttachment_;
 
-    std::unique_ptr<ButtonAttachment> samplerEnabledAttachment_;
-    std::unique_ptr<ComboAttachment> modelAttachment_;
-    std::unique_ptr<SliderAttachment> bitDepthAttachment_;
-    std::unique_ptr<SliderAttachment> sampleRateAttachment_;
-    std::unique_ptr<SliderAttachment> reconAttachment_;
-    std::unique_ptr<SliderAttachment> aliasAttachment_;
-    std::unique_ptr<ComboAttachment> quantModeAttachment_;
-    std::unique_ptr<ComboAttachment> spOutModeAttachment_;
+    // 6 module tab buttons
+    std::array<juce::TextButton, 6> tabButtons_;
+    std::vector<ControlSlot> controls_;
+
+    float currentGrDb_ = 0.0f;
+    juce::String lcdTitle_{ "VINTAGE TAPE" };
+    juce::String lcdSub_{ "Module 01" };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChonkboxAudioProcessorEditor)
 };

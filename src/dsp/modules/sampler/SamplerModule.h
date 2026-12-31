@@ -30,6 +30,7 @@ public:
     void prepare(double hostSampleRate);
     void reset() noexcept;
     void setParams(const SamplerParams& params) noexcept;
+    void setClockJitterRatio(float jitterRatio) noexcept;
 
     [[nodiscard]] float processSample(int channel, float input) noexcept;
     void processBuffer(float* const* channelData, int numChannels, int numSamples) noexcept;

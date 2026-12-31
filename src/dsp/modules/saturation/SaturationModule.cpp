@@ -1,0 +1,166 @@
+#include "dsp/modules/saturation/SaturationModule.h"
+#include "dsp/core/Safety.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace chonkbox::dsp
+{
+void SaturationModule::prepare(double sampleRate)
+{
+    sampleRate_ = std::max(1.0, sampleRate);
+    for (int ch = 0; ch < kMaxChannels; ++ch)
+    {
+        const size_t idx = static_cast<size_t>(ch);
+        dcBlockers_[idx].prepare(sampleRate_);
+        // 2x oversampled rate for transformer LF iron-core pre-emphasis split.
+        transformerPreLP_[idx].prepare(sampleRate_ * 2.0);
+        transformerPreLP_[idx].setCutoffHz(260.0);
+    }
+
+    driveSmooth_.prepare(sampleRate_, 0.010);
+    charSmooth_.prepare(sampleRate_, 0.010);
+    evenSmooth_.prepare(sampleRate_, 0.010);
+    oddSmooth_.prepare(sampleRate_, 0.010);
+    mixSmooth_.prepare(sampleRate_, 0.008);
+    activeSmooth_.prepare(sampleRate_, 0.005);
+
+    reset();
+}
+
+void SaturationModule::reset() noexcept
+{
+    tubeSagEnv_.fill(0.0);
+    for (int ch = 0; ch < kMaxChannels; ++ch)
+    {
+        const size_t idx = static_cast<size_t>(ch);
+        oversamplers_[idx].reset();
+        dcBlockers_[idx].reset();
+        transformerPreLP_[idx].reset();
+    }
+
+    driveSmooth_.setCurrentAndTargetValue(clampValue(params_.drive, 0.0f, 1.0f));
+    charSmooth_.setCurrentAndTargetValue(clampValue(params_.character, 0.0f, 1.0f));
+    evenSmooth_.setCurrentAndTargetValue(clampValue(params_.even, 0.0f, 1.0f));
+    oddSmooth_.setCurrentAndTargetValue(clampValue(params_.odd, 0.0f, 1.0f));
+    mixSmooth_.setCurrentAndTargetValue(clampValue(params_.mix, 0.0f, 1.0f));
+    activeSmooth_.setCurrentAndTargetValue(params_.enabled ? 1.0f : 0.0f);
+}
+
+void SaturationModule::setParams(const SaturationParams& params) noexcept
+{
+    params_ = params;
+    driveSmooth_.setTargetValue(clampValue(params_.drive, 0.0f, 1.0f));
+    charSmooth_.setTargetValue(clampValue(params_.character, 0.0f, 1.0f));
+    evenSmooth_.setTargetValue(clampValue(params_.even, 0.0f, 1.0f));
+    oddSmooth_.setTargetValue(clampValue(params_.odd, 0.0f, 1.0f));
+    mixSmooth_.setTargetValue(clampValue(params_.mix, 0.0f, 1.0f));
+    activeSmooth_.setTargetValue(params_.enabled ? 1.0f : 0.0f);
+}
+
+double SaturationModule::shapeSample(SaturationModel model,
+                                     size_t ch,
+                                     double x,
+                                     double drive,
+                                     double character,
+                                     double even,
+                                     double odd) noexcept
+{
+    const double preGain = 1.0 + drive * (model == SaturationModel::Console ? 2.2 : 5.5);
+    const double bias = even * (0.18 + character * 0.20);
+    const double oddBoost = 1.0 + odd * 1.4;
+    double y = 0.0;
+
+    switch (model)
+    {
+        case SaturationModel::Tube:
+        {
+            // Asymmetric triode curve with subtle dynamic bias sag.
+            const double absX = std::abs(x);
+            double& sag = tubeSagEnv_[ch];
+            const double c = (absX > sag) ? 0.015 : 0.0008;
+            sag += c * (absX - sag);
+            const double dynBias = bias + sag * 0.14 * character;
+
+            const double s = x * preGain * oddBoost + dynBias;
+            if (s >= 0.0)
+                y = std::tanh(s * 0.92);
+            else
+                y = std::tanh(s * (1.08 + character * 0.25)) / (1.0 + 0.08 * character);
+            y -= std::tanh(dynBias * 0.92);
+            y /= (0.65 + 0.35 * std::tanh(preGain));
+            break;
+        }
+        case SaturationModel::Transformer:
+        {
+            // Iron-core saturation: low frequencies drive harder than highs.
+            const double lf = transformerPreLP_[ch].processLowPass(x);
+            const double hf = x - lf;
+            const double lfDrive = preGain * (1.35 + character * 0.9) * oddBoost;
+            const double lfSat = std::tanh(lf * lfDrive + bias * 0.8) - std::tanh(bias * 0.8);
+            const double lfNorm = lfSat / std::max(0.8, std::tanh(lfDrive * 0.7));
+            const double hfSat = std::tanh(hf * (1.0 + drive * 1.35)) / std::max(0.8, std::tanh(1.0 + drive * 1.35));
+            y = lfNorm * (0.98 + 0.14 * drive) + hfSat * 0.95;
+            break;
+        }
+        case SaturationModel::Transistor:
+        {
+            // Tighter solid-state rational knee with punchy odd edge.
+            const double d = preGain * (1.15 + character * 0.5) * oddBoost;
+            const double s = x * d + bias * 0.5;
+            const double shaped = s / std::sqrt(1.0 + s * s * (0.75 + character * 0.65));
+            const double offset = (bias * 0.5) / std::sqrt(1.0 + (bias * 0.5) * (bias * 0.5));
+            // Subtle crisp fold term when odd > 0.
+            y = (shaped - offset) + (odd * 0.08) * std::sin(std::clamp(s, -1.5, 1.5)) * 0.5;
+            y *= 0.92;
+            break;
+        }
+        case SaturationModel::Console:
+        {
+            // Subtle vintage summing bus warmth: gentle LF weight + smooth op-amp knee.
+            const double d = preGain * (0.85 + character * 0.35);
+            const double s = x * d + bias * 0.35;
+            const double comp = s - (0.22 + 0.15 * odd) * std::tanh(s * 0.8) * s * s;
+            y = std::tanh(comp * 0.85) / std::max(0.75, std::tanh(d * 0.75));
+            break;
+        }
+    }
+
+    return std::isfinite(y) ? std::clamp(y, -2.0, 2.0) : 0.0;
+}
+
+float SaturationModule::processSample(int channel, float input) noexcept
+{
+    const float safeIn = sanitizeSample(input);
+    if (channel == 0)
+    {
+        driveSmooth_.advance();
+        charSmooth_.advance();
+        evenSmooth_.advance();
+        oddSmooth_.advance();
+        mixSmooth_.advance();
+        activeSmooth_.advance();
+    }
+
+    const float active = activeSmooth_.getCurrentValue();
+    const float mix = mixSmooth_.getCurrentValue();
+    if (active <= 1.0e-5f || mix <= 1.0e-5f)
+        return safeIn;
+
+    const size_t ch = static_cast<size_t>(std::clamp(channel, 0, kMaxChannels - 1));
+    const double drive = static_cast<double>(driveSmooth_.getCurrentValue());
+    const double character = static_cast<double>(charSmooth_.getCurrentValue());
+    const double even = static_cast<double>(evenSmooth_.getCurrentValue());
+    const double odd = static_cast<double>(oddSmooth_.getCurrentValue());
+
+    double up0 = 0.0, up1 = 0.0;
+    oversamplers_[ch].upsample(static_cast<double>(safeIn), up0, up1);
+    const double s0 = shapeSample(params_.model, ch, up0, drive, character, even, odd);
+    const double s1 = shapeSample(params_.model, ch, up1, drive, character, even, odd);
+    const double wet = dcBlockers_[ch].process(oversamplers_[ch].downsample(s0, s1));
+
+    const double mixed = static_cast<double>(safeIn) + static_cast<double>(mix) * (wet - static_cast<double>(safeIn));
+    const double out = static_cast<double>(safeIn) + static_cast<double>(active) * (mixed - static_cast<double>(safeIn));
+    return sanitizeSample(static_cast<float>(out));
+}
+} // namespace chonkbox::dsp

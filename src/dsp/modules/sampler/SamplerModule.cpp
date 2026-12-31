@@ -44,6 +44,14 @@ void SamplerModule::setParams(const SamplerParams& params) noexcept
     s950_.setParams(params_.engine);
 }
 
+void SamplerModule::setClockJitterRatio(float jitterRatio) noexcept
+{
+    params_.engine.clockJitterRatio = jitterRatio;
+    sp1200_.setClockJitterRatio(jitterRatio);
+    mpc60_.setClockJitterRatio(jitterRatio);
+    s950_.setClockJitterRatio(jitterRatio);
+}
+
 float SamplerModule::processModel(SamplerModel model, int channel, float input) noexcept
 {
     switch (model)

@@ -50,18 +50,35 @@ public:
 
     juce::AudioProcessorValueTreeState& getAPVTS() noexcept { return apvts_; }
     const juce::AudioProcessorValueTreeState& getAPVTS() const noexcept { return apvts_; }
+    [[nodiscard]] float getGainReductionDb() const noexcept { return engine_.getGainReductionDb(); }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
 private:
     void syncEngineParams() noexcept;
+    [[nodiscard]] float loadParam(const std::atomic<float>* p, float fallback) const noexcept;
 
     juce::AudioProcessorValueTreeState apvts_;
+
+    // Global
     std::atomic<float>* inputGainParam_ = nullptr;
     std::atomic<float>* outputGainParam_ = nullptr;
     std::atomic<float>* mixParam_ = nullptr;
     std::atomic<float>* bypassParam_ = nullptr;
 
+    // Tape
+    std::atomic<float>* tapeEnabledParam_ = nullptr;
+    std::atomic<float>* tapePersonalityParam_ = nullptr;
+    std::atomic<float>* tapeSpeedParam_ = nullptr;
+    std::atomic<float>* tapeDriveParam_ = nullptr;
+    std::atomic<float>* tapeBiasParam_ = nullptr;
+    std::atomic<float>* tapeHarmonicsParam_ = nullptr;
+    std::atomic<float>* tapeLowEmphParam_ = nullptr;
+    std::atomic<float>* tapeHighEmphParam_ = nullptr;
+    std::atomic<float>* tapeCompParam_ = nullptr;
+    std::atomic<float>* tapeMixParam_ = nullptr;
+
+    // Sampler
     std::atomic<float>* samplerEnabledParam_ = nullptr;
     std::atomic<float>* samplerModelParam_ = nullptr;
     std::atomic<float>* samplerBitDepthParam_ = nullptr;
@@ -70,6 +87,44 @@ private:
     std::atomic<float>* samplerAliasParam_ = nullptr;
     std::atomic<float>* samplerQuantModeParam_ = nullptr;
     std::atomic<float>* sp1200OutModeParam_ = nullptr;
+
+    // Saturation
+    std::atomic<float>* satEnabledParam_ = nullptr;
+    std::atomic<float>* satModelParam_ = nullptr;
+    std::atomic<float>* satDriveParam_ = nullptr;
+    std::atomic<float>* satCharacterParam_ = nullptr;
+    std::atomic<float>* satEvenParam_ = nullptr;
+    std::atomic<float>* satOddParam_ = nullptr;
+    std::atomic<float>* satMixParam_ = nullptr;
+
+    // Tone
+    std::atomic<float>* toneEnabledParam_ = nullptr;
+    std::atomic<float>* tonePlacementParam_ = nullptr;
+    std::atomic<float>* toneLowDbParam_ = nullptr;
+    std::atomic<float>* toneMidDbParam_ = nullptr;
+    std::atomic<float>* toneHighDbParam_ = nullptr;
+    std::atomic<float>* toneHpfHzParam_ = nullptr;
+    std::atomic<float>* toneLpfHzParam_ = nullptr;
+    std::atomic<float>* toneLowEmphParam_ = nullptr;
+    std::atomic<float>* toneHfSoftenParam_ = nullptr;
+
+    // Dynamics
+    std::atomic<float>* dynEnabledParam_ = nullptr;
+    std::atomic<float>* dynCompParam_ = nullptr;
+    std::atomic<float>* dynAttackMsParam_ = nullptr;
+    std::atomic<float>* dynReleaseMsParam_ = nullptr;
+    std::atomic<float>* dynDensityParam_ = nullptr;
+    std::atomic<float>* dynMixParam_ = nullptr;
+
+    // Movement
+    std::atomic<float>* movEnabledParam_ = nullptr;
+    std::atomic<float>* movWowParam_ = nullptr;
+    std::atomic<float>* movFlutterParam_ = nullptr;
+    std::atomic<float>* movDriftParam_ = nullptr;
+    std::atomic<float>* movNoiseParam_ = nullptr;
+    std::atomic<float>* movClockInstabParam_ = nullptr;
+    std::atomic<float>* movWidthParam_ = nullptr;
+    std::atomic<float>* movSeedParam_ = nullptr;
 
     dsp::ChonkboxEngine engine_;
 

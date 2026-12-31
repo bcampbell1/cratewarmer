@@ -16,7 +16,13 @@ void ChonkboxEngine::prepare(double sampleRate, int maxBlockSize, int maxChannel
     mixSmoother_.prepare(sampleRate, kMixSmoothSeconds);
     activeSmoother_.prepare(sampleRate, kBypassSmoothSeconds);
 
+    tape_.prepare(sampleRate);
     sampler_.prepare(sampleRate);
+    saturation_.prepare(sampleRate);
+    tone_.prepare(sampleRate);
+    dynamics_.prepare(sampleRate);
+    movement_.prepare(sampleRate);
+
     prepared_ = true;
     reset();
 }
@@ -33,7 +39,12 @@ void ChonkboxEngine::reset() noexcept
     mixSmoother_.setCurrentAndTargetValue(clampedMix);
     activeSmoother_.setCurrentAndTargetValue(activeTarget);
 
+    tape_.reset();
     sampler_.reset();
+    saturation_.reset();
+    tone_.reset();
+    dynamics_.reset();
+    movement_.reset();
 }
 
 void ChonkboxEngine::setParams(const Params& params) noexcept
@@ -50,7 +61,12 @@ void ChonkboxEngine::setParams(const Params& params) noexcept
     mixSmoother_.setTargetValue(clampedMix);
     activeSmoother_.setTargetValue(activeTarget);
 
+    tape_.setParams(params.tape);
     sampler_.setParams(params.sampler);
+    saturation_.setParams(params.saturation);
+    tone_.setParams(params.tone);
+    dynamics_.setParams(params.dynamics);
+    movement_.setParams(params.movement);
 }
 
 void ChonkboxEngine::process(float* const* channelData, int numChannels, int numSamples) noexcept
@@ -69,24 +85,39 @@ void ChonkboxEngine::process(float* const* channelData, int numChannels, int num
         std::array<float, 2> drySamples{ 0.0f, 0.0f };
         std::array<float, 2> wetSamples{ 0.0f, 0.0f };
 
+        // Inject Movement's live clock jitter into Sampler (no filter recompute).
+        sampler_.setClockJitterRatio(currentParams_.movement.enabled
+                                         ? movement_.getClockJitterRatio()
+                                         : 0.0f);
+
         for (int ch = 0; ch < channelsToProcess; ++ch)
         {
             if (channelData[ch] == nullptr)
                 continue;
-            drySamples[static_cast<size_t>(ch)] = sanitizeSample(channelData[ch][sample]);
-            wetSamples[static_cast<size_t>(ch)] = drySamples[static_cast<size_t>(ch)] * inGain;
+            const size_t idx = static_cast<size_t>(ch);
+            drySamples[idx] = sanitizeSample(channelData[ch][sample]);
+
+            float s = drySamples[idx] * inGain;
+            s = tone_.processPre(ch, s);
+            s = tape_.processSample(ch, s);
+            s = sampler_.processSample(ch, s);
+            s = saturation_.processSample(ch, s);
+            s = tone_.processPost(ch, s);
+            wetSamples[idx] = sanitizeSample(s);
         }
 
-        // Process active sample frame through Module 02 (Sampler).
+        // Stereo-linked modules: Dynamics -> Movement.
         float* wetPtrs[2] = { &wetSamples[0], &wetSamples[1] };
-        sampler_.processBuffer(wetPtrs, channelsToProcess, 1);
+        dynamics_.processFrame(wetPtrs, channelsToProcess, 0);
+        movement_.processFrame(wetPtrs, channelsToProcess, 0);
 
         for (int ch = 0; ch < channelsToProcess; ++ch)
         {
             if (channelData[ch] == nullptr)
                 continue;
-            const float dry = drySamples[static_cast<size_t>(ch)];
-            const float wet = sanitizeSample(wetSamples[static_cast<size_t>(ch)]);
+            const size_t idx = static_cast<size_t>(ch);
+            const float dry = drySamples[idx];
+            const float wet = sanitizeSample(wetSamples[idx]);
             const float blended = (dry + mix * (wet - dry)) * outGain;
             channelData[ch][sample] = sanitizeSample(dry + active * (blended - dry));
         }

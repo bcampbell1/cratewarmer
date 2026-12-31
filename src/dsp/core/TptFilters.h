@@ -168,12 +168,22 @@ public:
         return v2;
     }
 
+    [[nodiscard]] double processHighPass(double x) noexcept
+    {
+        const double v3 = x - ic2eq_;
+        const double v1 = a1_ * ic1eq_ + a2_ * v3;
+        const double v2 = ic2eq_ + a2_ * ic1eq_ + a3_ * v3;
+        ic1eq_ = 2.0 * v1 - ic1eq_;
+        ic2eq_ = 2.0 * v2 - ic2eq_;
+        return x - k_ * v1 - v2;
+    }
+
 private:
     void updateCoeffs() noexcept
     {
         const double g = std::tan(std::numbers::pi * cutoffHz_ / sampleRate_);
-        const double k = 1.0 / q_;
-        a1_ = 1.0 / (1.0 + g * (g + k));
+        k_ = 1.0 / q_;
+        a1_ = 1.0 / (1.0 + g * (g + k_));
         a2_ = g * a1_;
         a3_ = g * a2_;
     }
@@ -181,6 +191,7 @@ private:
     double sampleRate_ = 48000.0;
     double cutoffHz_ = 1000.0;
     double q_ = 0.7071067811865476;
+    double k_ = 1.4142135623730951;
     double a1_ = 0.0;
     double a2_ = 0.0;
     double a3_ = 0.0;

@@ -54,6 +54,8 @@ public:
         return current_;
     }
 
+    void advance() noexcept { (void)getNextValue(); }
+
     void skip(int numSamples) noexcept
     {
         if (numSamples <= 0 || !isSmoothing())

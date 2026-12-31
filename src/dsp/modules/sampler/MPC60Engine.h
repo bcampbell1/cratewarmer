@@ -31,6 +31,7 @@ public:
     void prepare(double hostSampleRate);
     void reset() noexcept;
     void setParams(const SamplerEngineParams& params) noexcept;
+    void setClockJitterRatio(float jitterRatio) noexcept { params_.clockJitterRatio = jitterRatio; }
 
     /** Allows dropping in a future measured/verified hardware companding curve. */
     void setCompanderCurve(const IMPC60CompanderCurve* customCurve) noexcept;
