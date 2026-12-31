@@ -2,6 +2,7 @@
 
 #include "ui/CratewarmerLookAndFeel.h"
 #include "ui/HardwareDisplays.h"
+#include "ui/PresetBrowserOverlay.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
@@ -15,8 +16,13 @@ namespace chonkbox
 class ChonkboxAudioProcessor;
 
 /**
- * Full Phase 5 vintage brushed-charcoal hardware UI for CRATEWARMER (by Crates).
- * Always displays "CRATEWARMER" uppercase with NO tagline.
+ * Refined dusty phosphor green 1988 drum-sampler UI for CRATEWARMER (by Crates).
+ * - Always uppercase "CRATEWARMER" + 3D angled milk crate logo, NO tagline.
+ * - Old-school computer monospace typography throughout.
+ * - Clean INIT load (all 6 modules OFF, dimmed clearly) + RESET button.
+ * - Always-active independent post-chain global controls (incl. zero-latency GLITCH).
+ * - Full Preset Browser overlay with category sidebar & live search.
+ * - Interactive TONE EQ nodes & click-to-toggle ROUTING strip.
  */
 class ChonkboxAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                            private juce::Timer
@@ -34,7 +40,6 @@ private:
         std::unique_ptr<juce::Slider> slider;
         std::unique_ptr<juce::Label> label;
         std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
-        juce::Rectangle<int> bounds;
     };
 
     struct ComboItem
@@ -49,32 +54,33 @@ private:
         std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
     };
 
-    MiniKnob& makeKnob(const char* paramId, const juce::String& title, bool showTextBox = true);
+    MiniKnob& makeKnob(const char* paramId, const juce::String& title, bool showTextBox = false);
     ComboItem makeCombo(const char* paramId, const juce::StringArray& items);
     PowerLed makePowerLed(const char* paramId);
     void placeKnob(MiniKnob& k, int x, int y, int w, int h);
     void updatePresetLabel();
-    void updateCategoryPillStates();
+    void togglePresetBrowser(bool show);
     void timerCallback() override;
 
     ChonkboxAudioProcessor& processor_;
     ui::CratewarmerLookAndFeel lookAndFeel_;
-    juce::Image brushedTexture_;
+    juce::Image steelTexture_;
 
     // Top bar
     juce::TextButton prevPresetBtn_{ "<" };
+    juce::TextButton presetDisplayBtn_{ "INIT - Clean" };
     juce::TextButton nextPresetBtn_{ ">" };
-    juce::Label presetNameLabel_;
     juce::TextButton savePresetBtn_{ "SAVE" };
     juce::TextButton dupPresetBtn_{ "DUP" };
+    juce::TextButton resetBtn_{ "RESET" };
     juce::TextButton slotABtn_{ "A" };
     juce::TextButton slotBBtn_{ "B" };
     juce::TextButton copySlotBtn_{ "A>B" };
     juce::ToggleButton bypassBtn_{ "BYPASS" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt_;
 
-    // Upper macro & metering strip
-    std::array<std::unique_ptr<juce::Slider>, 7> topSliders_; // Texture, Warmth, Crunch, Weight, Mov, Tone, Mix
+    // Upper independent post-chain global strip (Texture, Warmth, Crunch, Glitch, Weight, Tone, Mix)
+    std::array<std::unique_ptr<juce::Slider>, 7> topSliders_;
     std::array<std::unique_ptr<juce::Label>, 7> topLabels_;
     std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 7> topAtts_;
 
@@ -90,6 +96,7 @@ private:
 
     // 6 Module bays
     std::array<PowerLed, 6> moduleLeds_;
+    std::array<bool, 6> moduleEnabledState_{};
     ui::TapeReelDisplay tapeReelDisplay_;
     ui::SamplerLcdDisplay samplerLcdDisplay_;
     ui::TubeGlowDisplay tubeGlowDisplay_;
@@ -108,17 +115,19 @@ private:
 
     std::vector<std::unique_ptr<MiniKnob>> moduleKnobs_;
 
-    // Bottom bar
+    // Bottom clean routing bar + utility pills
     ui::RoutingFlowDisplay routingFlow_;
-    juce::String activeCategory_{ "All" };
-    std::vector<std::unique_ptr<juce::TextButton>> categoryPills_;
+    juce::TextButton scaleBtn_{ "100%" };
+    juce::TextButton helpBtn_{ "?" };
+    int scaleMode_ = 1; // 0=85%, 1=100%, 2=115%
 
-    // Cached panel geometry for paint()
-    juce::Rectangle<float> macroPanelBounds_;
-    juce::Rectangle<float> meterPanelBounds_;
+    // Full Preset Browser overlay
+    std::unique_ptr<ui::PresetBrowserOverlay> presetOverlay_;
+
+    // Cached panel geometry
+    juce::Rectangle<float> upperStripBounds_;
     std::array<juce::Rectangle<float>, 6> moduleBounds_{};
-    juce::Rectangle<float> routingPanelBounds_;
-    juce::Rectangle<float> categoryPanelBounds_;
+    juce::Rectangle<float> bottomBarBounds_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChonkboxAudioProcessorEditor)
 };

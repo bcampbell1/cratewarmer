@@ -3,10 +3,11 @@
 #include <juce_gui_basics/juce_gui_basics.h>
 
 #include <array>
+#include <functional>
 
 namespace chonkbox::ui
 {
-/** Warm backlit analog VU meter with curved scale (-20..+3 dB) and smooth needle. */
+/** Warm dusty sage-phosphor backlit analog VU meter (-20..+3 dB, red clip zone). */
 class VuMeterComponent final : public juce::Component
 {
 public:
@@ -17,10 +18,10 @@ public:
 
 private:
     juce::String channelLabel_;
-    float needlePos_ = 0.0f; // 0..1
+    float needlePos_ = 0.0f;
 };
 
-/** Dual vertical stereo peak LED bar meter (green -> amber -> red segments). */
+/** Dual vertical stereo peak LED bar meter (phosphor green -> muted amber -> terracotta red). */
 class LedBarMeterComponent final : public juce::Component
 {
 public:
@@ -32,30 +33,32 @@ private:
     float levelR_ = 0.0f;
 };
 
-/** Backlit amber Dynamics Gain Reduction (GR) arc meter (0..20 dB). */
+/** Backlit dusty phosphor green Dynamics Gain Reduction (GR) arc meter (0..20 dB). */
 class GrArcMeterComponent final : public juce::Component
 {
 public:
-    void setGainReductionDb(float grDb);
+    void setState(float grDb, bool enabled);
     void paint(juce::Graphics& g) override;
 
 private:
     float grDb_ = 0.0f;
+    bool enabled_ = false;
 };
 
-/** Procedural twin brushed-metal spinning tape reels window for TAPE module. */
+/** Twin brushed-metal spinning tape reels window for TAPE module. */
 class TapeReelDisplay final : public juce::Component
 {
 public:
-    void advance(bool running, float speedFactor);
+    void advance(bool running, float speedFactor, bool enabled);
     void paint(juce::Graphics& g) override;
 
 private:
     void drawReel(juce::Graphics& g, float cx, float cy, float radius) const;
     float angle_ = 0.0f;
+    bool enabled_ = false;
 };
 
-/** Amber CRT/LCD window for SAMPLER module displaying model and waveform. */
+/** Dusty phosphor green dot-matrix CRT/LCD window for SAMPLER module. */
 class SamplerLcdDisplay final : public juce::Component
 {
 public:
@@ -66,10 +69,10 @@ private:
     juce::String modelName_{ "SP-1200" };
     float bits_ = 12.0f;
     float rateKhz_ = 26.04f;
-    bool enabled_ = true;
+    bool enabled_ = false;
 };
 
-/** Warm glowing glass vacuum-tube bay for SATURATION module. */
+/** Glass vacuum-tube bay for SATURATION module (dim/dark when OFF). */
 class TubeGlowDisplay final : public juce::Component
 {
 public:
@@ -77,28 +80,39 @@ public:
     void paint(juce::Graphics& g) override;
 
 private:
-    float drive_ = 0.25f;
+    float drive_ = 0.20f;
     int modelIdx_ = 0;
-    bool enabled_ = true;
+    bool enabled_ = false;
 };
 
-/** Live amber EQ & HPF/LPF frequency-response curve for TONE module. */
+/**
+ * Interactive phosphor CRT EQ curve for TONE module.
+ * Dragging the LOW / MID / HIGH round nodes updates the plugin parameters live!
+ */
 class EqCurveDisplay final : public juce::Component
 {
 public:
     void setState(float lowDb, float midDb, float highDb, float hpfHz, float lpfHz, bool enabled);
+    std::function<void(int bandIdx, float newDb)> onBandDragged;
+
     void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
+    void mouseDrag(const juce::MouseEvent& e) override;
+    void mouseUp(const juce::MouseEvent&) override { activeNode_ = -1; }
 
 private:
+    juce::Point<float> getNodePos(int bandIdx) const noexcept;
+
     float lowDb_ = 0.0f;
     float midDb_ = 0.0f;
     float highDb_ = 0.0f;
     float hpfHz_ = 20.0f;
     float lpfHz_ = 20000.0f;
-    bool enabled_ = true;
+    bool enabled_ = false;
+    int activeNode_ = -1;
 };
 
-/** Live animated amber wobble LFO waveform display for MOVEMENT module. */
+/** Live animated phosphor CRT oscilloscope wave for MOVEMENT module. */
 class MovementWaveDisplay final : public juce::Component
 {
 public:
@@ -110,17 +124,26 @@ private:
     float wow_ = 0.0f;
     float flutter_ = 0.0f;
     float drift_ = 0.0f;
-    bool enabled_ = true;
+    bool enabled_ = false;
 };
 
-/** Compact amber routing flow strip showing active 6-module order. */
+/**
+ * Interactive full-width routing flowchart mirroring live module ON/OFF states.
+ * Clicking any module block toggles that module ON/OFF directly!
+ */
 class RoutingFlowDisplay final : public juce::Component
 {
 public:
-    void setRoutingIndex(int routingIdx);
+    void setState(int routingIdx, const std::array<bool, 6>& moduleEnabled);
+    std::function<void(int moduleIdx)> onModuleClicked;
+
     void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent& e) override;
 
 private:
     int routingIdx_ = 0;
+    std::array<bool, 6> moduleEnabled_{};
+    std::array<juce::Rectangle<float>, 6> chipBounds_{};
+    std::array<int, 6> chipOrder_{ 0, 1, 2, 3, 4, 5 };
 };
 } // namespace chonkbox::ui

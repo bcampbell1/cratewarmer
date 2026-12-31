@@ -11,7 +11,7 @@ namespace chonkbox
 namespace
 {
 constexpr int kMaxSupportedChannels = 2;
-constexpr int kStateSchemaVersion = 4;
+constexpr int kStateSchemaVersion = 5;
 } // namespace
 
 ChonkboxAudioProcessor::ChonkboxAudioProcessor()
@@ -30,8 +30,8 @@ ChonkboxAudioProcessor::ChonkboxAudioProcessor()
     macroTextureParam_ = apvts_.getRawParameterValue(params::kMacroTexture);
     macroWarmthParam_ = apvts_.getRawParameterValue(params::kMacroWarmth);
     macroCrunchParam_ = apvts_.getRawParameterValue(params::kMacroCrunch);
+    macroGlitchParam_ = apvts_.getRawParameterValue(params::kMacroGlitch);
     macroWeightParam_ = apvts_.getRawParameterValue(params::kMacroWeight);
-    macroMovementParam_ = apvts_.getRawParameterValue(params::kMacroMovement);
     macroToneParam_ = apvts_.getRawParameterValue(params::kMacroTone);
 
     tapeEnabledParam_ = apvts_.getRawParameterValue(params::kTapeEnabled);
@@ -141,16 +141,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
         },
         0));
 
-    // Global Macros (all neutral at 50 %)
+    // Global Post-Chain Controls (independent of module power switches; clean/neutral by default!)
     layout.push_back(pctParam(params::kMacroTexture, "Texture", 0.50f));
-    layout.push_back(pctParam(params::kMacroWarmth, "Warmth", 0.50f));
-    layout.push_back(pctParam(params::kMacroCrunch, "Crunch", 0.50f));
-    layout.push_back(pctParam(params::kMacroWeight, "Weight", 0.50f));
-    layout.push_back(pctParam(params::kMacroMovement, "Movement", 0.50f));
+    layout.push_back(pctParam(params::kMacroWarmth, "Warmth", 0.0f));
+    layout.push_back(pctParam(params::kMacroCrunch, "Crunch", 0.0f));
+    layout.push_back(pctParam(params::kMacroGlitch, "Glitch", 0.0f));
+    layout.push_back(pctParam(params::kMacroWeight, "Weight", 0.0f));
     layout.push_back(pctParam(params::kMacroTone, "Tone Macro", 0.50f));
 
-    // Module 01 — Tape
-    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kTapeEnabled, 1 }, "Tape On", true));
+    // Module 01 — Tape (OFF on initial load so plugin starts clean)
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kTapeEnabled, 1 }, "Tape On", false));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kTapePersonality, 1 }, "Tape Personality",
         juce::StringArray{ "Studio Tape", "Vintage Tape", "Saturated Tape" }, 1));
@@ -165,8 +165,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
     layout.push_back(pctParam(params::kTapeComp, "Tape Comp", 0.20f));
     layout.push_back(pctParam(params::kTapeMix, "Tape Mix", 0.80f));
 
-    // Module 02 — Sampler
-    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kSamplerEnabled, 1 }, "Sampler On", true));
+    // Module 02 — Sampler (OFF on initial load)
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kSamplerEnabled, 1 }, "Sampler On", false));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kSamplerModel, 1 }, "Sampler Model",
         juce::StringArray{ "SP-1200", "MPC60", "S950" }, 0));
@@ -188,8 +188,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
         juce::ParameterID{ params::kSp1200OutMode, 1 }, "SP-1200 Output",
         juce::StringArray{ "Out 1-2 (SSM2044)", "Out 3-6 (Static)", "Out 7-8 (Raw)" }, 0));
 
-    // Module 03 — Saturation
-    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kSatEnabled, 1 }, "Saturation On", true));
+    // Module 03 — Saturation (OFF on initial load)
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kSatEnabled, 1 }, "Saturation On", false));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kSatModel, 1 }, "Saturation Model",
         juce::StringArray{ "Tube", "Transformer", "Transistor", "Console" }, 0));
@@ -199,8 +199,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
     layout.push_back(pctParam(params::kSatOdd, "Sat Odd", 0.25f));
     layout.push_back(pctParam(params::kSatMix, "Sat Mix", 0.55f));
 
-    // Module 04 — Tone
-    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kToneEnabled, 1 }, "Tone On", true));
+    // Module 04 — Tone (OFF on initial load)
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kToneEnabled, 1 }, "Tone On", false));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kTonePlacement, 1 }, "Tone Placement",
         juce::StringArray{ "Pre", "Post", "Split" }, 2));
@@ -229,8 +229,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
     layout.push_back(pctParam(params::kToneLowEmph, "Tone Low Emph", 0.15f));
     layout.push_back(pctParam(params::kToneHfSoften, "Tone HF Soften", 0.10f));
 
-    // Module 05 — Dynamics
-    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kDynEnabled, 1 }, "Dynamics On", true));
+    // Module 05 — Dynamics (OFF on initial load)
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kDynEnabled, 1 }, "Dynamics On", false));
     layout.push_back(pctParam(params::kDynComp, "Comp", 0.20f));
     juce::NormalisableRange<float> attRange{ 0.5f, 100.0f, 0.1f };
     attRange.setSkewForCentre(15.0f);
@@ -245,8 +245,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
     layout.push_back(pctParam(params::kDynDensity, "Density", 0.25f));
     layout.push_back(pctParam(params::kDynMix, "Dynamics Mix", 0.75f));
 
-    // Module 06 — Movement
-    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kMovEnabled, 1 }, "Movement On", true));
+    // Module 06 — Movement (OFF on initial load)
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kMovEnabled, 1 }, "Movement On", false));
     layout.push_back(pctParam(params::kMovWow, "Wow", 0.0f));
     layout.push_back(pctParam(params::kMovFlutter, "Flutter", 0.0f));
     layout.push_back(pctParam(params::kMovDrift, "Drift", 0.0f));
@@ -298,13 +298,13 @@ void ChonkboxAudioProcessor::syncEngineParams() noexcept
         juce::jlimit(0, 5, static_cast<int>(std::lround(loadParam(routingParam_, 0.0f)))));
 
     p.macros.texture = loadParam(macroTextureParam_, 0.50f);
-    p.macros.warmth = loadParam(macroWarmthParam_, 0.50f);
-    p.macros.crunch = loadParam(macroCrunchParam_, 0.50f);
-    p.macros.weight = loadParam(macroWeightParam_, 0.50f);
-    p.macros.movement = loadParam(macroMovementParam_, 0.50f);
+    p.macros.warmth = loadParam(macroWarmthParam_, 0.0f);
+    p.macros.crunch = loadParam(macroCrunchParam_, 0.0f);
+    p.macros.glitch = loadParam(macroGlitchParam_, 0.0f);
+    p.macros.weight = loadParam(macroWeightParam_, 0.0f);
     p.macros.tone = loadParam(macroToneParam_, 0.50f);
 
-    p.tape.enabled = loadParam(tapeEnabledParam_, 1.0f) >= 0.5f;
+    p.tape.enabled = loadParam(tapeEnabledParam_, 0.0f) >= 0.5f;
     p.tape.personality = static_cast<dsp::TapePersonality>(
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(tapePersonalityParam_, 1.0f)))));
     p.tape.speed = static_cast<dsp::TapeSpeed>(
@@ -317,7 +317,7 @@ void ChonkboxAudioProcessor::syncEngineParams() noexcept
     p.tape.comp = loadParam(tapeCompParam_, 0.20f);
     p.tape.mix = loadParam(tapeMixParam_, 0.80f);
 
-    p.sampler.enabled = loadParam(samplerEnabledParam_, 1.0f) >= 0.5f;
+    p.sampler.enabled = loadParam(samplerEnabledParam_, 0.0f) >= 0.5f;
     p.sampler.model = static_cast<dsp::SamplerModel>(
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(samplerModelParam_, 0.0f)))));
     p.sampler.engine.bitDepth = loadParam(samplerBitDepthParam_, 12.0f);
@@ -329,7 +329,7 @@ void ChonkboxAudioProcessor::syncEngineParams() noexcept
     p.sampler.engine.spOutMode = static_cast<dsp::Sp1200OutputMode>(
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(sp1200OutModeParam_, 0.0f)))));
 
-    p.saturation.enabled = loadParam(satEnabledParam_, 1.0f) >= 0.5f;
+    p.saturation.enabled = loadParam(satEnabledParam_, 0.0f) >= 0.5f;
     p.saturation.model = static_cast<dsp::SaturationModel>(
         juce::jlimit(0, 3, static_cast<int>(std::lround(loadParam(satModelParam_, 0.0f)))));
     p.saturation.drive = loadParam(satDriveParam_, 0.20f);
@@ -338,7 +338,7 @@ void ChonkboxAudioProcessor::syncEngineParams() noexcept
     p.saturation.odd = loadParam(satOddParam_, 0.25f);
     p.saturation.mix = loadParam(satMixParam_, 0.55f);
 
-    p.tone.enabled = loadParam(toneEnabledParam_, 1.0f) >= 0.5f;
+    p.tone.enabled = loadParam(toneEnabledParam_, 0.0f) >= 0.5f;
     p.tone.placement = static_cast<dsp::TonePlacement>(
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(tonePlacementParam_, 2.0f)))));
     p.tone.lowDb = loadParam(toneLowDbParam_, 0.0f);
@@ -349,14 +349,14 @@ void ChonkboxAudioProcessor::syncEngineParams() noexcept
     p.tone.lowEmph = loadParam(toneLowEmphParam_, 0.15f);
     p.tone.hfSoften = loadParam(toneHfSoftenParam_, 0.10f);
 
-    p.dynamics.enabled = loadParam(dynEnabledParam_, 1.0f) >= 0.5f;
+    p.dynamics.enabled = loadParam(dynEnabledParam_, 0.0f) >= 0.5f;
     p.dynamics.comp = loadParam(dynCompParam_, 0.20f);
     p.dynamics.attackMs = loadParam(dynAttackMsParam_, 12.0f);
     p.dynamics.releaseMs = loadParam(dynReleaseMsParam_, 120.0f);
     p.dynamics.density = loadParam(dynDensityParam_, 0.25f);
     p.dynamics.mix = loadParam(dynMixParam_, 0.75f);
 
-    p.movement.enabled = loadParam(movEnabledParam_, 1.0f) >= 0.5f;
+    p.movement.enabled = loadParam(movEnabledParam_, 0.0f) >= 0.5f;
     p.movement.wow = loadParam(movWowParam_, 0.0f);
     p.movement.flutter = loadParam(movFlutterParam_, 0.0f);
     p.movement.drift = loadParam(movDriftParam_, 0.0f);

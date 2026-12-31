@@ -3,6 +3,7 @@
 #include "dsp/core/ParameterSmoother.h"
 #include "dsp/modules/dynamics/DynamicsModule.h"
 #include "dsp/modules/movement/MovementModule.h"
+#include "dsp/modules/post/GlobalPostStage.h"
 #include "dsp/modules/sampler/SamplerModule.h"
 #include "dsp/modules/saturation/SaturationModule.h"
 #include "dsp/modules/tape/TapeModule.h"
@@ -25,12 +26,12 @@ enum class RoutingConfig
 
 struct MacroParams
 {
-    float texture = 0.50f;  // 0 = Warm, 0.5 = Vintage (neutral), 1 = Grit
-    float warmth = 0.50f;   // 0.5 = neutral
-    float crunch = 0.50f;   // 0.5 = neutral
-    float weight = 0.50f;   // 0.5 = neutral
-    float movement = 0.50f; // 0.5 = neutral
-    float tone = 0.50f;     // 0.5 = neutral (dark <-> bright tilt)
+    float texture = 0.50f; // 0 = Warm, 0.5 = Neutral, 1 = Grit
+    float warmth = 0.0f;   // 0 = Off
+    float crunch = 0.0f;   // 0 = Off
+    float glitch = 0.0f;   // 0 = Off (strictly zero-latency, grid-locked!)
+    float weight = 0.0f;   // 0 = Off
+    float tone = 0.50f;    // 0.5 = Flat
 };
 
 struct MeterSnapshot
@@ -43,14 +44,12 @@ struct MeterSnapshot
 };
 
 /**
- * Main CHONKBOX real-time DSP engine (Phase 4).
+ * Main CRATEWARMER real-time DSP engine.
  *
- * Features:
- * - 6 curated click-free signal routings
- * - 6 non-destructive global macros (all neutral at 0.50)
- * - All 6 independent modules with live Movement -> Sampler clock jitter bus
- * - Lock-free Peak, VU (300 ms integration), and GR metering taps
- * - Zero heap allocations in process(), zero latency
+ * - Default state is 100% clean pass-through (all 6 modules OFF, post-chain neutral).
+ * - Global post-chain stage (TEXTURE, WARMTH, CRUNCH, GLITCH, WEIGHT, TONE) is ALWAYS
+ *   active and completely independent of module bypasses!
+ * - Zero heap allocations in process(), zero latency.
  */
 class ChonkboxEngine
 {
@@ -105,7 +104,6 @@ private:
         Movement = 5
     };
 
-    void applyMacrosToModules(const Params& base) noexcept;
     void processSlot(ModuleSlot slot, std::array<float, 2>& frame, int numChannels) noexcept;
 
     static constexpr double kGainSmoothSeconds = 0.005;
@@ -125,6 +123,7 @@ private:
     ToneModule tone_;
     DynamicsModule dynamics_;
     MovementModule movement_;
+    GlobalPostStage globalPost_;
 
     Params currentParams_{};
     RoutingConfig activeRouting_ = RoutingConfig::ClassicConsole;
@@ -136,7 +135,6 @@ private:
     int maxChannels_ = 0;
     int maxBlockSize_ = 0;
 
-    // Metering state (audio thread) + lock-free atomics (UI thread)
     double vuCoeff_ = 0.99;
     double peakDecayCoeff_ = 0.999;
     double vuStateL_ = 0.0;

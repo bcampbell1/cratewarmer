@@ -44,6 +44,7 @@ add_library(chonkbox_dsp STATIC
     src/dsp/modules/tone/ToneModule.cpp
     src/dsp/modules/dynamics/DynamicsModule.cpp
     src/dsp/modules/movement/MovementModule.cpp
+    src/dsp/modules/post/GlobalPostStage.cpp
 )
 
 target_include_directories(chonkbox_dsp PUBLIC
@@ -60,6 +61,7 @@ set(CHONKBOX_PLUGIN_SOURCES
     src/plugin/PresetManager.cpp
     src/ui/CratewarmerLookAndFeel.cpp
     src/ui/HardwareDisplays.cpp
+    src/ui/PresetBrowserOverlay.cpp
     src/ui/PluginEditor.cpp
 )
 

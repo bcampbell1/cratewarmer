@@ -9,12 +9,12 @@ inline constexpr const char* kMix = "mix";
 inline constexpr const char* kBypass = "bypass";
 inline constexpr const char* kRouting = "routing";
 
-// Global Macros (neutral at 0.50)
+// Global Post-Chain Controls (independent of module power switches!)
 inline constexpr const char* kMacroTexture = "macro_texture";
 inline constexpr const char* kMacroWarmth = "macro_warmth";
 inline constexpr const char* kMacroCrunch = "macro_crunch";
+inline constexpr const char* kMacroGlitch = "macro_glitch";
 inline constexpr const char* kMacroWeight = "macro_weight";
-inline constexpr const char* kMacroMovement = "macro_movement";
 inline constexpr const char* kMacroTone = "macro_tone";
 
 // Module 01 — Tape

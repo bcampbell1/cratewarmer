@@ -49,15 +49,19 @@ std::vector<float> renderEngine(ChonkboxEngine::Params p, int numSamples = 2048)
 }
 } // namespace
 
-TEST_CASE("All 6 curated signal routings produce finite, distinct audio", "[dsp][routing]")
+TEST_CASE("All 6 curated signal routings produce finite, distinct audio when modules enabled", "[dsp][routing]")
 {
     ChonkboxEngine::Params base;
+    base.tape.enabled = true;
     base.tape.drive = 0.55f;
     base.sampler.enabled = true;
     base.sampler.engine.sampleRateHz = 18000.0f;
     base.sampler.engine.alias = 0.75f;
+    base.saturation.enabled = true;
     base.saturation.drive = 0.5f;
+    base.dynamics.enabled = true;
     base.dynamics.comp = 0.5f;
+    base.tone.enabled = true;
     base.tone.lowDb = 4.0f;
     base.tone.highDb = -3.0f;
 
@@ -76,25 +80,81 @@ TEST_CASE("All 6 curated signal routings produce finite, distinct audio", "[dsp]
     REQUIRE(rmsDiff(r0, r4) > 0.005);
 }
 
-TEST_CASE("Global macros are active and neutral at 0.50", "[dsp][macros]")
+TEST_CASE("INIT-Clean processor loads transparent with all 6 modules OFF", "[integration][init]")
+{
+    chonkbox::ChonkboxAudioProcessor processor;
+    processor.prepareToPlay(48000.0, 256);
+
+    juce::AudioBuffer<float> buf(2, 256);
+    juce::AudioBuffer<float> dry(2, 256);
+    for (int s = 0; s < 256; ++s)
+    {
+        const float val = 0.4f * std::sin(2.0f * std::numbers::pi_v<float> * 330.0f * static_cast<float>(s) / 48000.0f);
+        buf.setSample(0, s, val);
+        buf.setSample(1, s, val * 0.7f);
+        dry.setSample(0, s, val);
+        dry.setSample(1, s, val * 0.7f);
+    }
+
+    juce::MidiBuffer midi;
+    processor.processBlock(buf, midi);
+
+    for (int ch = 0; ch < 2; ++ch)
+        for (int s = 0; s < 256; ++s)
+            REQUIRE(buf.getSample(ch, s) == Approx(dry.getSample(ch, s)).margin(1.0e-5f));
+}
+
+TEST_CASE("Global post-chain controls work even when all 6 modules are OFF", "[dsp][post]")
 {
     ChonkboxEngine::Params base;
-    const auto neutral = renderEngine(base);
+    base.tape.enabled = false;
+    base.sampler.enabled = false;
+    base.saturation.enabled = false;
+    base.tone.enabled = false;
+    base.dynamics.enabled = false;
+    base.movement.enabled = false;
 
-    ChonkboxEngine::Params gritty = base;
-    gritty.macros.texture = 1.0f;
-    gritty.macros.crunch = 0.9f;
-    const auto grittyOut = renderEngine(gritty);
+    const auto clean = renderEngine(base);
 
     ChonkboxEngine::Params warm = base;
-    warm.macros.warmth = 1.0f;
-    warm.macros.weight = 0.9f;
-    warm.macros.tone = 0.1f;
+    warm.macros.warmth = 0.85f;
+    warm.macros.weight = 0.75f;
     const auto warmOut = renderEngine(warm);
 
-    REQUIRE(rmsDiff(neutral, grittyOut) > 0.02);
-    REQUIRE(rmsDiff(neutral, warmOut) > 0.02);
-    REQUIRE(rmsDiff(grittyOut, warmOut) > 0.02);
+    ChonkboxEngine::Params glitchy = base;
+    glitchy.macros.crunch = 0.6f;
+    glitchy.macros.glitch = 0.75f;
+    const auto glitchOut = renderEngine(glitchy, 8192);
+    const auto cleanLong = renderEngine(base, 8192);
+
+    REQUIRE(rmsDiff(clean, warmOut) > 0.01);
+    REQUIRE(rmsDiff(cleanLong, glitchOut) > 0.01);
+    for (float s : glitchOut)
+        REQUIRE(std::isfinite(s));
+}
+
+TEST_CASE("Movement wow/flutter keeps mono center image tight at neutral width", "[dsp][movement]")
+{
+    MovementModule mov;
+    mov.prepare(48000.0);
+    MovementParams p;
+    p.enabled = true;
+    p.wow = 0.65f;
+    p.flutter = 0.55f;
+    p.drift = 0.35f;
+    p.noise = 0.0f;
+    p.width = 0.50f;
+    mov.setParams(p);
+    mov.reset();
+
+    for (int i = 0; i < 4096; ++i)
+    {
+        float l = 0.3f * std::sin(2.0f * std::numbers::pi_v<float> * 440.0f * static_cast<float>(i) / 48000.0f);
+        float r = l;
+        float* ptrs[] = { &l, &r };
+        mov.processFrame(ptrs, 2, 0);
+        REQUIRE(std::abs(l - r) < 1.0e-6f);
+    }
 }
 
 TEST_CASE("VU and Peak metering track silence and sine input", "[dsp][metering]")
@@ -119,13 +179,13 @@ TEST_CASE("VU and Peak metering track silence and sine input", "[dsp][metering]"
     REQUIRE(m1.vuL > 0.10f);
 }
 
-TEST_CASE("All factory presets load cleanly and process finite audio", "[integration][presets]")
+TEST_CASE("All 12 rebuilt factory presets load cleanly and process finite audio", "[integration][presets]")
 {
     chonkbox::ChonkboxAudioProcessor processor;
     processor.prepareToPlay(48000.0, 256);
 
     const int numPrograms = processor.getNumPrograms();
-    REQUIRE(numPrograms >= 10);
+    REQUIRE(numPrograms >= 12);
 
     for (int i = 0; i < numPrograms; ++i)
     {

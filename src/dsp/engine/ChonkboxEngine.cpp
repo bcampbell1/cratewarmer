@@ -11,9 +11,8 @@ namespace
 {
 using Order = std::array<int, 6>;
 
-// Module indices: 0=Tape, 1=Sampler, 2=Saturation, 3=Tone, 4=Dynamics, 5=Movement
 constexpr std::array<Order, 6> kRoutingOrders{ {
-    { 0, 1, 2, 3, 4, 5 }, // Classic Console (default Balanced Vintage)
+    { 0, 1, 2, 3, 4, 5 }, // Classic Console
     { 1, 0, 2, 3, 4, 5 }, // Sampler First
     { 3, 4, 0, 2, 1, 5 }, // Warm Bus Glue
     { 2, 4, 3, 0, 1, 5 }, // Analog Punch
@@ -34,7 +33,6 @@ void ChonkboxEngine::prepare(double sampleRate, int maxBlockSize, int maxChannel
     activeSmoother_.prepare(sampleRate_, kBypassSmoothSeconds);
     routingFadeSmoother_.prepare(sampleRate_, 0.004);
 
-    // Proper VU ballistics (~300 ms integration time constant) and crisp peak decay.
     vuCoeff_ = std::exp(-1.0 / (sampleRate_ * 0.165));
     peakDecayCoeff_ = std::exp(-1.0 / (sampleRate_ * 0.180));
 
@@ -44,6 +42,7 @@ void ChonkboxEngine::prepare(double sampleRate, int maxBlockSize, int maxChannel
     tone_.prepare(sampleRate_);
     dynamics_.prepare(sampleRate_);
     movement_.prepare(sampleRate_);
+    globalPost_.prepare(sampleRate_);
 
     prepared_ = true;
     reset();
@@ -79,62 +78,7 @@ void ChonkboxEngine::reset() noexcept
     tone_.reset();
     dynamics_.reset();
     movement_.reset();
-}
-
-void ChonkboxEngine::applyMacrosToModules(const Params& base) noexcept
-{
-    // All macros are strictly neutral at 0.50 (offset = 0.0).
-    const float tex = (clampValue(base.macros.texture, 0.0f, 1.0f) - 0.5f) * 2.0f;   // -1 (Warm) .. +1 (Grit)
-    const float warm = (clampValue(base.macros.warmth, 0.0f, 1.0f) - 0.5f) * 2.0f;
-    const float crunch = (clampValue(base.macros.crunch, 0.0f, 1.0f) - 0.5f) * 2.0f;
-    const float weight = (clampValue(base.macros.weight, 0.0f, 1.0f) - 0.5f) * 2.0f;
-    const float mov = (clampValue(base.macros.movement, 0.0f, 1.0f) - 0.5f) * 2.0f;
-    const float toneTilt = (clampValue(base.macros.tone, 0.0f, 1.0f) - 0.5f) * 2.0f;
-
-    // Module 01 — Tape
-    TapeParams tape = base.tape;
-    tape.drive = clampValue(tape.drive + 0.25f * warm + 0.20f * crunch + 0.22f * tex, 0.0f, 1.0f);
-    tape.bias = clampValue(tape.bias - 0.25f * tex - 0.15f * crunch + 0.12f * warm, 0.0f, 1.0f);
-    tape.lowEmph = clampValue(tape.lowEmph + 0.28f * weight + 0.18f * warm, 0.0f, 1.0f);
-    tape.highEmph = clampValue(tape.highEmph + 0.22f * toneTilt - 0.15f * warm, 0.0f, 1.0f);
-    tape.harmonics = clampValue(tape.harmonics + 0.20f * warm + 0.20f * tex, 0.0f, 1.0f);
-    tape_.setParams(tape);
-
-    // Module 02 — Sampler
-    SamplerParams sampler = base.sampler;
-    sampler.engine.alias = clampValue(sampler.engine.alias + 0.30f * crunch + 0.25f * tex - 0.12f * warm, 0.0f, 1.0f);
-    sampler.engine.recon = clampValue(sampler.engine.recon + 0.20f * warm - 0.20f * tex, 0.0f, 1.0f);
-    sampler.engine.bitDepth = clampValue(sampler.engine.bitDepth - 2.5f * std::max(0.0f, crunch) - 1.5f * std::max(0.0f, tex), 4.0f, 24.0f);
-    sampler_.setParams(sampler);
-
-    // Module 03 — Saturation
-    SaturationParams sat = base.saturation;
-    sat.drive = clampValue(sat.drive + 0.25f * warm + 0.30f * crunch + 0.22f * tex, 0.0f, 1.0f);
-    sat.even = clampValue(sat.even + 0.28f * warm, 0.0f, 1.0f);
-    sat.odd = clampValue(sat.odd + 0.28f * crunch + 0.22f * tex, 0.0f, 1.0f);
-    saturation_.setParams(sat);
-
-    // Module 04 — Tone
-    ToneParams tone = base.tone;
-    tone.lowDb = clampValue(tone.lowDb + 3.0f * weight - 2.5f * toneTilt, -12.0f, 12.0f);
-    tone.highDb = clampValue(tone.highDb + 3.5f * toneTilt - 1.5f * warm, -12.0f, 12.0f);
-    tone.lowEmph = clampValue(tone.lowEmph + 0.35f * weight, 0.0f, 1.0f);
-    tone.hfSoften = clampValue(tone.hfSoften + 0.25f * warm - 0.20f * toneTilt, 0.0f, 1.0f);
-    tone_.setParams(tone);
-
-    // Module 05 — Dynamics
-    DynamicsParams dyn = base.dynamics;
-    dyn.comp = clampValue(dyn.comp + 0.22f * weight + 0.15f * tex, 0.0f, 1.0f);
-    dyn.density = clampValue(dyn.density + 0.30f * weight + 0.15f * warm, 0.0f, 1.0f);
-    dynamics_.setParams(dyn);
-
-    // Module 06 — Movement (only add positive offset so default 0.50 stays clean!)
-    MovementParams m = base.movement;
-    const float movAdd = std::max(0.0f, mov);
-    m.wow = clampValue(m.wow + 0.40f * movAdd, 0.0f, 1.0f);
-    m.flutter = clampValue(m.flutter + 0.30f * movAdd, 0.0f, 1.0f);
-    m.drift = clampValue(m.drift + 0.25f * movAdd, 0.0f, 1.0f);
-    movement_.setParams(m);
+    globalPost_.reset();
 }
 
 void ChonkboxEngine::setParams(const Params& params) noexcept
@@ -158,7 +102,23 @@ void ChonkboxEngine::setParams(const Params& params) noexcept
     mixSmoother_.setTargetValue(clampedMix);
     activeSmoother_.setTargetValue(activeTarget);
 
-    applyMacrosToModules(params);
+    // Module parameters are passed cleanly & independently (no hidden coupling to macros!).
+    tape_.setParams(params.tape);
+    sampler_.setParams(params.sampler);
+    saturation_.setParams(params.saturation);
+    tone_.setParams(params.tone);
+    dynamics_.setParams(params.dynamics);
+    movement_.setParams(params.movement);
+
+    GlobalPostParams post;
+    post.texture = params.macros.texture;
+    post.warmth = params.macros.warmth;
+    post.crunch = params.macros.crunch;
+    post.glitch = params.macros.glitch;
+    post.weight = params.macros.weight;
+    post.tone = params.macros.tone;
+    post.seed = params.movement.seed;
+    globalPost_.setParams(post);
 }
 
 void ChonkboxEngine::processSlot(ModuleSlot slot, std::array<float, 2>& frame, int numChannels) noexcept
@@ -219,7 +179,6 @@ void ChonkboxEngine::process(float* const* channelData, int numChannels, int num
         const float active = activeSmoother_.getNextValue();
         const float routeFade = routingFadeSmoother_.getNextValue();
 
-        // Complete click-free routing switch at zero crossing of fade dip.
         if (routingTransitionActive_ && routeFade <= 0.01f)
         {
             activeRouting_ = pendingRouting_;
@@ -242,9 +201,8 @@ void ChonkboxEngine::process(float* const* channelData, int numChannels, int num
             wetSamples[idx] = drySamples[idx] * inGain;
         }
 
-        // If Tone is in Split or Pre mode, run its pre-filter stage before coloration.
         tonePreRan_ = false;
-        if (currentParams_.tone.placement != TonePlacement::Post)
+        if (currentParams_.tone.enabled && currentParams_.tone.placement != TonePlacement::Post)
         {
             for (int ch = 0; ch < channelsToProcess; ++ch)
                 wetSamples[static_cast<size_t>(ch)] = tone_.processPre(ch, wetSamples[static_cast<size_t>(ch)]);
@@ -253,6 +211,9 @@ void ChonkboxEngine::process(float* const* channelData, int numChannels, int num
 
         for (int slotId : order)
             processSlot(static_cast<ModuleSlot>(slotId), wetSamples, channelsToProcess);
+
+        // Always-active independent post-chain global coloration & glitch stage!
+        globalPost_.processFrame(wetSamples, channelsToProcess);
 
         for (int ch = 0; ch < channelsToProcess; ++ch)
         {
@@ -265,7 +226,6 @@ void ChonkboxEngine::process(float* const* channelData, int numChannels, int num
             const float outSample = sanitizeSample(dry + active * (blended - dry));
             channelData[ch][sample] = outSample;
 
-            // Update Peak & VU metering ballistics.
             const double absOut = std::abs(static_cast<double>(outSample));
             double& pState = (ch == 0) ? peakStateL_ : peakStateR_;
             double& vState = (ch == 0) ? vuStateL_ : vuStateR_;

@@ -11,14 +11,15 @@ struct PresetEntry
 {
     juce::String name;
     juce::String category;
+    juce::String description;
     bool isFactory = true;
     juce::File file;
     std::vector<std::pair<const char*, float>> factoryValues;
 };
 
 /**
- * Manages curated factory presets across all 8 CHONKBOX categories plus
- * optional user presets saved as XML files under Application Support.
+ * Manages curated factory presets (starting with INIT - Clean) plus optional
+ * user presets stored under Application Support/Crates/CRATEWARMER/Presets/.
  */
 class PresetManager
 {
@@ -27,7 +28,8 @@ public:
 
     [[nodiscard]] const std::vector<PresetEntry>& getAllPresets() const noexcept { return presets_; }
     [[nodiscard]] juce::StringArray getCategories() const;
-    [[nodiscard]] std::vector<int> getIndicesForCategory(const juce::String& category) const;
+    [[nodiscard]] std::vector<int> getIndicesForCategory(const juce::String& category,
+                                                         const juce::String& searchQuery = {}) const;
 
     [[nodiscard]] int getNumPresets() const noexcept { return static_cast<int>(presets_.size()); }
     [[nodiscard]] int getCurrentIndex() const noexcept { return currentIndex_; }
@@ -35,13 +37,13 @@ public:
     [[nodiscard]] juce::String getPresetName(int index) const;
 
     bool loadPreset(int index);
-    bool loadNextInCategory(const juce::String& category);
-    bool loadPrevInCategory(const juce::String& category);
+    bool resetToInit();
+    bool loadNext();
+    bool loadPrev();
 
-    /** Saves the current APVTS state as a user preset (only when explicitly invoked). */
-    bool saveUserPreset(const juce::String& name, const juce::String& category);
+    bool saveUserPreset(const juce::String& name, const juce::String& category,
+                        const juce::String& description = {});
     bool deleteUserPreset(int index);
-
     void refreshUserPresets();
 
 private:

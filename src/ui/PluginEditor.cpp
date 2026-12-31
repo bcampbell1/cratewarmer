@@ -8,14 +8,14 @@ namespace chonkbox
 {
 namespace
 {
-constexpr int kBaseWidth = 1060;
-constexpr int kBaseHeight = 620;
+constexpr int kBaseWidth = 1080;
+constexpr int kBaseHeight = 626;
 
-void styleMiniSlider(juce::Slider& s, bool showText)
+void configureKnobBehavior(juce::Slider& s, bool showText)
 {
     s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
     if (showText)
-        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 54, 13);
+        s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 64, 13);
     else
         s.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
 }
@@ -25,44 +25,56 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     : AudioProcessorEditor(&proc), processor_(proc)
 {
     setLookAndFeel(&lookAndFeel_);
-    brushedTexture_ = ui::makeBrushedMetalTexture(512, 256);
+    steelTexture_ = ui::makeGrittySteelTexture(512, 256);
 
     auto& apvts = processor_.getAPVTS();
 
-    // Top bar preset browser & A/B compare
+    // Top bar preset browser & utility buttons
     for (auto* b : { &prevPresetBtn_, &nextPresetBtn_, &savePresetBtn_, &dupPresetBtn_,
-                     &slotABtn_, &slotBBtn_, &copySlotBtn_ })
+                     &resetBtn_, &slotABtn_, &slotBBtn_, &copySlotBtn_, &scaleBtn_, &helpBtn_ })
     {
         b->setColour(juce::TextButton::buttonColourId, ui::Palette::kPanelRecessed);
         b->setColour(juce::TextButton::textColourOffId, ui::Palette::kIvory);
         addAndMakeVisible(*b);
     }
 
+    presetDisplayBtn_.setColour(juce::TextButton::buttonColourId, ui::Palette::kLcdBg);
+    presetDisplayBtn_.setColour(juce::TextButton::textColourOffId, ui::Palette::kPhosphorBright);
+    presetDisplayBtn_.onClick = [this] {
+        togglePresetBrowser(!presetOverlay_->isVisible());
+    };
+    addAndMakeVisible(presetDisplayBtn_);
+
     prevPresetBtn_.onClick = [this] {
-        processor_.getPresetManager().loadPrevInCategory(activeCategory_);
+        processor_.getPresetManager().loadPrev();
         updatePresetLabel();
     };
     nextPresetBtn_.onClick = [this] {
-        processor_.getPresetManager().loadNextInCategory(activeCategory_);
+        processor_.getPresetManager().loadNext();
         updatePresetLabel();
     };
     savePresetBtn_.onClick = [this] {
-        auto* window = new juce::AlertWindow("Save Preset", "Enter a preset name:", juce::MessageBoxIconType::NoIcon);
-        window->addTextEditor("name", processor_.getPresetManager().getCurrentName() + " Custom", "Preset Name:");
+        auto* window = new juce::AlertWindow("Save Preset", "Enter preset name:", juce::MessageBoxIconType::NoIcon);
+        window->addTextEditor("name", processor_.getPresetManager().getCurrentName() + " Custom", "Name:");
         window->addButton("Save", 1, juce::KeyPress(juce::KeyPress::returnKey));
         window->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
         window->enterModalState(true, juce::ModalCallbackFunction::create([this, window](int res) {
             if (res == 1)
             {
-                const auto name = window->getTextEditorContents("name");
-                processor_.getPresetManager().saveUserPreset(name, activeCategory_ == "All" ? "User" : activeCategory_);
+                processor_.getPresetManager().saveUserPreset(window->getTextEditorContents("name"), "User");
                 updatePresetLabel();
+                if (presetOverlay_) presetOverlay_->refreshList();
             }
         }), true);
     };
     dupPresetBtn_.onClick = [this] {
-        const auto name = processor_.getPresetManager().getCurrentName() + " Copy";
-        processor_.getPresetManager().saveUserPreset(name, activeCategory_ == "All" ? "User" : activeCategory_);
+        processor_.getPresetManager().saveUserPreset(
+            processor_.getPresetManager().getCurrentName() + " Copy", "User");
+        updatePresetLabel();
+        if (presetOverlay_) presetOverlay_->refreshList();
+    };
+    resetBtn_.onClick = [this] {
+        processor_.getPresetManager().resetToInit();
         updatePresetLabel();
     };
 
@@ -80,50 +92,49 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     slotABtn_.setToggleState(!processor_.isSlotBActive(), juce::dontSendNotification);
     slotBBtn_.setToggleState(processor_.isSlotBActive(), juce::dontSendNotification);
 
-    presetNameLabel_.setJustificationType(juce::Justification::centred);
-    presetNameLabel_.setColour(juce::Label::backgroundColourId, ui::Palette::kLcdBg);
-    presetNameLabel_.setColour(juce::Label::outlineColourId, ui::Palette::kAmberDim);
-    presetNameLabel_.setColour(juce::Label::textColourId, ui::Palette::kAmberBright);
-    presetNameLabel_.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
-    addAndMakeVisible(presetNameLabel_);
-
     bypassAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, params::kBypass, bypassBtn_);
     addAndMakeVisible(bypassBtn_);
 
-    // Upper macro strip (Texture hero + 5 macros + Mix)
+    // Upper independent always-active post-chain global strip
     const std::array<const char*, 7> topIds{
         params::kMacroTexture, params::kMacroWarmth, params::kMacroCrunch,
-        params::kMacroWeight, params::kMacroMovement, params::kMacroTone, params::kMix
+        params::kMacroGlitch, params::kMacroWeight, params::kMacroTone, params::kMix
     };
     const std::array<const char*, 7> topNames{
-        "TEXTURE", "WARMTH", "CRUNCH", "WEIGHT", "MOVEMENT", "TONE", "MIX"
+        "TEXTURE", "WARMTH", "CRUNCH", "GLITCH", "WEIGHT", "TONE", "MIX"
     };
     for (size_t i = 0; i < 7; ++i)
     {
         topSliders_[i] = std::make_unique<juce::Slider>();
-        styleMiniSlider(*topSliders_[i], false);
+        configureKnobBehavior(*topSliders_[i], false);
+        topSliders_[i]->setPopupDisplayEnabled(true, true, this);
+        topSliders_[i]->setDoubleClickReturnValue(true, (i == 0 || i == 5) ? 0.5 : (i == 6 ? 1.0 : 0.0));
         topLabels_[i] = std::make_unique<juce::Label>(juce::String(), topNames[i]);
         topLabels_[i]->setJustificationType(juce::Justification::centred);
-        topLabels_[i]->setColour(juce::Label::textColourId, i == 0 ? ui::Palette::kAmberBright : ui::Palette::kIvory);
-        topLabels_[i]->setFont(juce::Font(juce::FontOptions(i == 0 ? 11.0f : 10.0f, juce::Font::bold)));
+        topLabels_[i]->setColour(juce::Label::textColourId, i == 0 ? ui::Palette::kPhosphorBright : ui::Palette::kIvory);
+        topLabels_[i]->setFont(ui::makeRetroFont(i == 0 ? 10.5f : 9.2f, true));
         topAtts_[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, topIds[i], *topSliders_[i]);
         addAndMakeVisible(*topSliders_[i]);
         addAndMakeVisible(*topLabels_[i]);
     }
 
-    // Metering & I/O trim
+    // Dual analog VU meters + I/O + peak LED bar
     addAndMakeVisible(vuL_);
     addAndMakeVisible(vuR_);
     addAndMakeVisible(ledMeter_);
 
-    styleMiniSlider(inputTrimSlider_, true);
-    styleMiniSlider(outputGainSlider_, true);
+    configureKnobBehavior(inputTrimSlider_, true);
+    configureKnobBehavior(outputGainSlider_, true);
+    inputTrimSlider_.setPopupDisplayEnabled(true, true, this);
+    outputGainSlider_.setPopupDisplayEnabled(true, true, this);
+    inputTrimSlider_.setDoubleClickReturnValue(true, 0.0);
+    outputGainSlider_.setDoubleClickReturnValue(true, 0.0);
     inputTrimLabel_.setJustificationType(juce::Justification::centred);
     inputTrimLabel_.setColour(juce::Label::textColourId, ui::Palette::kIvoryMuted);
-    inputTrimLabel_.setFont(juce::Font(juce::FontOptions(9.0f, juce::Font::bold)));
+    inputTrimLabel_.setFont(ui::makeRetroFont(8.5f, true));
     outputGainLabel_.setJustificationType(juce::Justification::centred);
     outputGainLabel_.setColour(juce::Label::textColourId, ui::Palette::kIvory);
-    outputGainLabel_.setFont(juce::Font(juce::FontOptions(9.5f, juce::Font::bold)));
+    outputGainLabel_.setFont(ui::makeRetroFont(8.5f, true));
     inputAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, params::kInputGainDb, inputTrimSlider_);
     outputAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, params::kOutputGainDb, outputGainSlider_);
     addAndMakeVisible(inputTrimSlider_);
@@ -147,87 +158,120 @@ ChonkboxAudioProcessorEditor::ChonkboxAudioProcessorEditor(ChonkboxAudioProcesso
     addAndMakeVisible(grMeter_);
     addAndMakeVisible(movementWaveDisplay_);
 
+    // Direct manipulation: drag LOW / MID / HIGH nodes right on the TONE CRT!
+    eqCurveDisplay_.onBandDragged = [this](int bandIdx, float newDb) {
+        const char* id = (bandIdx == 0) ? params::kToneLowDb
+                       : (bandIdx == 1) ? params::kToneMidDb
+                                        : params::kToneHighDb;
+        if (auto* p = processor_.getAPVTS().getParameter(id))
+            p->setValueNotifyingHost(p->convertTo0to1(newDb));
+    };
+
     // Module combo boxes
     tapePersCombo_ = makeCombo(params::kTapePersonality, { "Studio Tape", "Vintage Tape", "Saturated Tape" });
     tapeSpeedCombo_ = makeCombo(params::kTapeSpeed, { "7.5 ips", "15 ips", "30 ips" });
     samplerModelCombo_ = makeCombo(params::kSamplerModel, { "SP-1200", "MPC60", "S950" });
     samplerQuantCombo_ = makeCombo(params::kSamplerQuantMode, { "Classic", "Mid-Rise", "Dithered", "Hard Clip" });
-    spOutCombo_ = makeCombo(params::kSp1200OutMode, { "Out 1-2 (SSM2044)", "Out 3-6 (Static)", "Out 7-8 (Raw)" });
+    spOutCombo_ = makeCombo(params::kSp1200OutMode, { "Out 1-2", "Out 3-6", "Out 7-8" });
     satModelCombo_ = makeCombo(params::kSatModel, { "Tube", "Transformer", "Transistor", "Console" });
     tonePlaceCombo_ = makeCombo(params::kTonePlacement, { "Pre", "Post", "Split" });
     routingCombo_ = makeCombo(params::kRouting, {
         "Classic Console", "Sampler First", "Warm Bus Glue",
         "Analog Punch", "Lo-Fi Tape Print", "Clean Color"
     });
+
+    // Interactive click-to-toggle routing flowchart
+    routingFlow_.onModuleClicked = [this](int modIdx) {
+        static const char* kIds[6] = {
+            params::kTapeEnabled, params::kSamplerEnabled, params::kSatEnabled,
+            params::kToneEnabled, params::kDynEnabled, params::kMovEnabled
+        };
+        if (modIdx >= 0 && modIdx < 6)
+        {
+            if (auto* p = processor_.getAPVTS().getParameter(kIds[modIdx]))
+                p->setValueNotifyingHost(p->getValue() >= 0.5f ? 0.0f : 1.0f);
+        }
+    };
     addAndMakeVisible(routingFlow_);
 
-    // Create module knobs in exact index order (stored in moduleKnobs_).
+    // Module knobs
     // TAPE [0..6]
-    makeKnob(params::kTapeBias, "BIAS", false);
-    makeKnob(params::kTapeDrive, "DRIVE", false);
-    makeKnob(params::kTapeLowEmph, "LOW EMPH", false);
-    makeKnob(params::kTapeHighEmph, "HIGH EMPH", false);
-    makeKnob(params::kTapeHarmonics, "HARM", false);
-    makeKnob(params::kTapeComp, "COMP", false);
-    makeKnob(params::kTapeMix, "MIX", false);
+    makeKnob(params::kTapeBias, "BIAS");
+    makeKnob(params::kTapeDrive, "DRIVE");
+    makeKnob(params::kTapeLowEmph, "LOW");
+    makeKnob(params::kTapeHighEmph, "HIGH");
+    makeKnob(params::kTapeHarmonics, "HARM");
+    makeKnob(params::kTapeComp, "COMP");
+    makeKnob(params::kTapeMix, "MIX");
 
     // SAMPLER [7..10]
     makeKnob(params::kSamplerBitDepth, "BITS", true);
     makeKnob(params::kSamplerRateHz, "RATE", true);
-    makeKnob(params::kSamplerRecon, "RECON", false);
-    makeKnob(params::kSamplerAlias, "ALIAS", false);
+    makeKnob(params::kSamplerRecon, "RECON");
+    makeKnob(params::kSamplerAlias, "ALIAS");
 
     // SATURATION [11..15]
-    makeKnob(params::kSatDrive, "DRIVE", false);
-    makeKnob(params::kSatCharacter, "CHAR", false);
-    makeKnob(params::kSatEven, "EVEN", false);
-    makeKnob(params::kSatOdd, "ODD", false);
-    makeKnob(params::kSatMix, "MIX", false);
+    makeKnob(params::kSatDrive, "DRIVE");
+    makeKnob(params::kSatCharacter, "CHAR");
+    makeKnob(params::kSatEven, "EVEN");
+    makeKnob(params::kSatOdd, "ODD");
+    makeKnob(params::kSatMix, "MIX");
 
     // TONE [16..22]
-    makeKnob(params::kToneLowDb, "LOW", true);
-    makeKnob(params::kToneMidDb, "MID", true);
-    makeKnob(params::kToneHighDb, "HIGH", true);
+    makeKnob(params::kToneLowDb, "LOW");
+    makeKnob(params::kToneMidDb, "MID");
+    makeKnob(params::kToneHighDb, "HIGH");
     makeKnob(params::kToneHpfHz, "HPF", true);
     makeKnob(params::kToneLpfHz, "LPF", true);
-    makeKnob(params::kToneLowEmph, "LO EMPH", false);
-    makeKnob(params::kToneHfSoften, "HF SOFT", false);
+    makeKnob(params::kToneLowEmph, "LO EMPH");
+    makeKnob(params::kToneHfSoften, "HF SOFT");
 
     // DYNAMICS [23..27]
-    makeKnob(params::kDynComp, "COMP", false);
+    makeKnob(params::kDynComp, "COMP");
     makeKnob(params::kDynAttackMs, "ATTACK", true);
     makeKnob(params::kDynReleaseMs, "RELEASE", true);
-    makeKnob(params::kDynDensity, "DENSITY", false);
-    makeKnob(params::kDynMix, "MIX", false);
+    makeKnob(params::kDynDensity, "DENSITY");
+    makeKnob(params::kDynMix, "MIX");
 
     // MOVEMENT [28..34]
-    makeKnob(params::kMovWow, "WOW", false);
-    makeKnob(params::kMovFlutter, "FLUTTER", false);
-    makeKnob(params::kMovDrift, "DRIFT", false);
-    makeKnob(params::kMovNoise, "NOISE", false);
-    makeKnob(params::kMovClockInstab, "JITTER", false);
-    makeKnob(params::kMovWidth, "WIDTH", false);
+    makeKnob(params::kMovWow, "WOW");
+    makeKnob(params::kMovFlutter, "FLUTTER");
+    makeKnob(params::kMovDrift, "DRIFT");
+    makeKnob(params::kMovNoise, "NOISE");
+    makeKnob(params::kMovClockInstab, "JITTER");
+    makeKnob(params::kMovWidth, "WIDTH");
     makeKnob(params::kMovSeed, "SEED", true);
 
-    // Preset category pills
-    const auto cats = processor_.getPresetManager().getCategories();
-    for (const auto& c : cats)
-    {
-        auto btn = std::make_unique<juce::TextButton>(c);
-        btn->setComponentID("pill");
-        btn->setColour(juce::TextButton::buttonColourId, ui::Palette::kPanelRecessed);
-        btn->setColour(juce::TextButton::textColourOffId, ui::Palette::kIvoryMuted);
-        btn->onClick = [this, c] {
-            activeCategory_ = c;
-            updateCategoryPillStates();
-        };
-        addAndMakeVisible(*btn);
-        categoryPills_.push_back(std::move(btn));
-    }
+    // Bottom utility buttons
+    scaleBtn_.onClick = [this] {
+        scaleMode_ = (scaleMode_ + 1) % 3;
+        const float factor = (scaleMode_ == 0) ? 0.85f : (scaleMode_ == 2 ? 1.15f : 1.0f);
+        scaleBtn_.setButtonText(scaleMode_ == 0 ? "85%" : (scaleMode_ == 2 ? "115%" : "100%"));
+        setScaleFactor(factor);
+    };
+    helpBtn_.onClick = [] {
+        juce::AlertWindow::showMessageBoxAsync(
+            juce::MessageBoxIconType::InfoIcon,
+            "CRATEWARMER — Quick Tips",
+            "• Click the preset display to browse categories & search.\n"
+            "• Upper strip controls are ALWAYS ACTIVE post-chain FX (even if all 6 modules are OFF).\n"
+            "• GLITCH is strictly zero-latency & grid-locked for sample chopping.\n"
+            "• Click blocks in the bottom ROUTING bar to toggle modules ON/OFF.\n"
+            "• Drag nodes directly on the TONE CRT graph to sculpt LOW/MID/HIGH.\n"
+            "• Double-click any knob to reset it; Shift-drag for fine tuning.");
+    };
 
-    updateCategoryPillStates();
+    // Preset Browser Overlay (hidden initially)
+    presetOverlay_ = std::make_unique<ui::PresetBrowserOverlay>(processor_.getPresetManager());
+    presetOverlay_->onPresetLoaded = [this] {
+        updatePresetLabel();
+    };
+    presetOverlay_->onCloseRequested = [this] {
+        togglePresetBrowser(false);
+    };
+    addChildComponent(*presetOverlay_);
+
     updatePresetLabel();
-
     setSize(kBaseWidth, kBaseHeight);
     startTimerHz(30);
 }
@@ -244,12 +288,15 @@ ChonkboxAudioProcessorEditor::MiniKnob& ChonkboxAudioProcessorEditor::makeKnob(c
 {
     auto k = std::make_unique<MiniKnob>();
     k->slider = std::make_unique<juce::Slider>();
-    styleMiniSlider(*k->slider, showTextBox);
-    k->slider->setTextValueSuffix("");
+    configureKnobBehavior(*k->slider, showTextBox);
+    k->slider->setPopupDisplayEnabled(true, true, this);
+    if (auto* p = processor_.getAPVTS().getParameter(paramId))
+        k->slider->setDoubleClickReturnValue(true, static_cast<double>(p->convertFrom0to1(p->getDefaultValue())));
+
     k->label = std::make_unique<juce::Label>(juce::String(), title);
     k->label->setJustificationType(juce::Justification::centred);
     k->label->setColour(juce::Label::textColourId, ui::Palette::kIvoryMuted);
-    k->label->setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
+    k->label->setFont(ui::makeRetroFont(8.2f, true));
     k->att = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(
         processor_.getAPVTS(), paramId, *k->slider);
     addAndMakeVisible(*k->label);
@@ -264,7 +311,7 @@ ChonkboxAudioProcessorEditor::ComboItem ChonkboxAudioProcessorEditor::makeCombo(
     ComboItem item;
     item.box = std::make_unique<juce::ComboBox>();
     item.box->addItemList(items, 1);
-    item.box->setColour(juce::ComboBox::textColourId, ui::Palette::kAmberBright);
+    item.box->setColour(juce::ComboBox::textColourId, ui::Palette::kPhosphorBright);
     item.att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment>(
         processor_.getAPVTS(), paramId, *item.box);
     addAndMakeVisible(*item.box);
@@ -290,13 +337,20 @@ void ChonkboxAudioProcessorEditor::placeKnob(MiniKnob& k, int x, int y, int w, i
 
 void ChonkboxAudioProcessorEditor::updatePresetLabel()
 {
-    presetNameLabel_.setText(processor_.getPresetManager().getCurrentName(), juce::dontSendNotification);
+    presetDisplayBtn_.setButtonText(processor_.getPresetManager().getCurrentName());
 }
 
-void ChonkboxAudioProcessorEditor::updateCategoryPillStates()
+void ChonkboxAudioProcessorEditor::togglePresetBrowser(bool show)
 {
-    for (auto& pill : categoryPills_)
-        pill->setToggleState(pill->getButtonText() == activeCategory_, juce::dontSendNotification);
+    if (!presetOverlay_)
+        return;
+    if (show)
+    {
+        presetOverlay_->refreshList();
+        presetOverlay_->setBounds(getLocalBounds());
+        presetOverlay_->toFront(true);
+    }
+    presetOverlay_->setVisible(show);
 }
 
 void ChonkboxAudioProcessorEditor::timerCallback()
@@ -305,171 +359,170 @@ void ChonkboxAudioProcessorEditor::timerCallback()
     vuL_.setLevel(meters.vuL);
     vuR_.setLevel(meters.vuR);
     ledMeter_.setLevels(meters.peakL, meters.peakR);
-    grMeter_.setGainReductionDb(meters.grDb);
 
     const auto& apvts = processor_.getAPVTS();
     const bool bypassed = apvts.getRawParameterValue(params::kBypass)->load() >= 0.5f;
 
-    // Tape reels
-    const bool tapeOn = !bypassed && apvts.getRawParameterValue(params::kTapeEnabled)->load() >= 0.5f;
+    const std::array<bool, 6> newEnabled{
+        !bypassed && apvts.getRawParameterValue(params::kTapeEnabled)->load() >= 0.5f,
+        !bypassed && apvts.getRawParameterValue(params::kSamplerEnabled)->load() >= 0.5f,
+        !bypassed && apvts.getRawParameterValue(params::kSatEnabled)->load() >= 0.5f,
+        !bypassed && apvts.getRawParameterValue(params::kToneEnabled)->load() >= 0.5f,
+        !bypassed && apvts.getRawParameterValue(params::kDynEnabled)->load() >= 0.5f,
+        !bypassed && apvts.getRawParameterValue(params::kMovEnabled)->load() >= 0.5f
+    };
+
+    if (newEnabled != moduleEnabledState_)
+    {
+        moduleEnabledState_ = newEnabled;
+        repaint();
+    }
+
+    // Visual alpha dimming on inactive module controls for instant glanceable clarity.
+    auto setGroupAlpha = [&](size_t first, size_t count, bool on) {
+        const float a = on ? 1.0f : 0.42f;
+        for (size_t i = first; i < first + count && i < moduleKnobs_.size(); ++i)
+        {
+            moduleKnobs_[i]->slider->setAlpha(a);
+            moduleKnobs_[i]->label->setAlpha(a);
+        }
+    };
+    setGroupAlpha(0, 7, moduleEnabledState_[0]);
+    setGroupAlpha(7, 4, moduleEnabledState_[1]);
+    setGroupAlpha(11, 5, moduleEnabledState_[2]);
+    setGroupAlpha(16, 7, moduleEnabledState_[3]);
+    setGroupAlpha(23, 5, moduleEnabledState_[4]);
+    setGroupAlpha(28, 7, moduleEnabledState_[5]);
+
     const int tapeSpeedIdx = static_cast<int>(std::lround(apvts.getRawParameterValue(params::kTapeSpeed)->load()));
     const float reelSpeed = (tapeSpeedIdx == 0) ? 0.65f : (tapeSpeedIdx == 2 ? 1.65f : 1.0f);
-    tapeReelDisplay_.advance(tapeOn && (meters.peakL + meters.peakR > 0.005f), reelSpeed);
+    tapeReelDisplay_.advance(meters.peakL + meters.peakR > 0.004f, reelSpeed, moduleEnabledState_[0]);
 
-    // Sampler LCD
-    const bool samplerOn = !bypassed && apvts.getRawParameterValue(params::kSamplerEnabled)->load() >= 0.5f;
     const int smplIdx = juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kSamplerModel)->load())));
     const char* smplNames[] = { "SP-1200", "MPC60", "S950" };
     samplerLcdDisplay_.setState(smplNames[smplIdx],
                                 apvts.getRawParameterValue(params::kSamplerBitDepth)->load(),
                                 apvts.getRawParameterValue(params::kSamplerRateHz)->load() / 1000.0f,
-                                samplerOn);
+                                moduleEnabledState_[1]);
     spOutCombo_.box->setEnabled(smplIdx == 0);
 
-    // Saturation tubes
-    const bool satOn = !bypassed && apvts.getRawParameterValue(params::kSatEnabled)->load() >= 0.5f;
     tubeGlowDisplay_.setState(apvts.getRawParameterValue(params::kSatDrive)->load(),
                               static_cast<int>(std::lround(apvts.getRawParameterValue(params::kSatModel)->load())),
-                              satOn);
+                              moduleEnabledState_[2]);
 
-    // Tone EQ curve
-    const bool toneOn = !bypassed && apvts.getRawParameterValue(params::kToneEnabled)->load() >= 0.5f;
     eqCurveDisplay_.setState(apvts.getRawParameterValue(params::kToneLowDb)->load(),
                              apvts.getRawParameterValue(params::kToneMidDb)->load(),
                              apvts.getRawParameterValue(params::kToneHighDb)->load(),
                              apvts.getRawParameterValue(params::kToneHpfHz)->load(),
                              apvts.getRawParameterValue(params::kToneLpfHz)->load(),
-                             toneOn);
+                             moduleEnabledState_[3]);
 
-    // Movement waveform
-    const bool movOn = !bypassed && apvts.getRawParameterValue(params::kMovEnabled)->load() >= 0.5f;
+    grMeter_.setState(meters.grDb, moduleEnabledState_[4]);
+
     movementWaveDisplay_.advance(apvts.getRawParameterValue(params::kMovWow)->load(),
                                  apvts.getRawParameterValue(params::kMovFlutter)->load(),
                                  apvts.getRawParameterValue(params::kMovDrift)->load(),
-                                 movOn);
+                                 moduleEnabledState_[5]);
 
-    // Routing flow diagram
-    routingFlow_.setRoutingIndex(static_cast<int>(std::lround(apvts.getRawParameterValue(params::kRouting)->load())));
+    routingFlow_.setState(static_cast<int>(std::lround(apvts.getRawParameterValue(params::kRouting)->load())),
+                          moduleEnabledState_);
 }
 
 void ChonkboxAudioProcessorEditor::paint(juce::Graphics& g)
 {
     g.fillAll(ui::Palette::kChassisDark);
 
-    // Top bar recessed strip
+    // Top utility bar
     const auto topBar = juce::Rectangle<float>(10.0f, 8.0f, static_cast<float>(getWidth() - 20), 44.0f);
-    ui::drawHardwarePanel(g, topBar, 5.0f, false, true, &brushedTexture_);
+    ui::drawHardwarePanel(g, topBar, 5.0f, false, &steelTexture_, false, false);
 
-    // Minimal retro 3-stripe hardware mark (amber / bronze / ivory)
-    auto drawStripe = [&](float x, juce::Colour col) {
-        juce::Path p;
-        p.startNewSubPath(x + 4.0f, 18.0f);
-        p.lineTo(x + 9.0f, 18.0f);
-        p.lineTo(x + 5.0f, 41.0f);
-        p.lineTo(x, 41.0f);
-        p.closeSubPath();
-        g.setColour(col);
-        g.fillPath(p);
-    };
-    drawStripe(24.0f, juce::Colour(0xffb5542c));
-    drawStripe(31.0f, ui::Palette::kAmber);
-    drawStripe(38.0f, ui::Palette::kIvory);
-
-    // Brand name — ALWAYS uppercase CRATEWARMER, NO tagline!
+    // 3D angled slatted milk crate icon + uppercase retro computer CRATEWARMER (NO tagline!)
+    ui::drawMilkCrateLogo(g, { 22.0f, 12.0f, 36.0f, 36.0f });
     g.setColour(ui::Palette::kIvory);
-    g.setFont(juce::Font(juce::FontOptions(24.0f, juce::Font::bold)));
-    g.drawText("CRATEWARMER", 54, 15, 250, 30, juce::Justification::centredLeft, false);
+    g.setFont(ui::makeRetroFont(22.0f, true));
+    g.drawText("CRATEWARMER", 66, 15, 230, 30, juce::Justification::centredLeft, false);
 
-    // Upper panels
-    ui::drawHardwarePanel(g, macroPanelBounds_, 6.0f, true, true, &brushedTexture_);
-    ui::drawHardwarePanel(g, meterPanelBounds_, 6.0f, true, true, &brushedTexture_);
+    // Unified upper global post-chain strip (slightly lighter steel plate for clear hierarchy)
+    ui::drawHardwarePanel(g, upperStripBounds_, 6.0f, true, &steelTexture_, false, true);
 
     // Arc labels around hero TEXTURE knob
     const auto texBounds = topSliders_[0]->getBounds();
     g.setColour(ui::Palette::kIvoryMuted);
-    g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
-    g.drawText("WARM", texBounds.getX() - 18, texBounds.getBottom() - 20, 44, 12, juce::Justification::centred, false);
-    g.drawText("GRIT", texBounds.getRight() - 22, texBounds.getBottom() - 20, 40, 12, juce::Justification::centred, false);
-    g.setColour(ui::Palette::kAmber);
+    g.setFont(ui::makeRetroFont(8.2f, true));
+    g.drawText("WARM", texBounds.getX() - 16, texBounds.getBottom() - 20, 44, 12, juce::Justification::centred, false);
+    g.drawText("GRIT", texBounds.getRight() - 24, texBounds.getBottom() - 20, 40, 12, juce::Justification::centred, false);
+    g.setColour(ui::Palette::kPhosphor);
     g.drawText("VINTAGE", texBounds.getCentreX() - 28, texBounds.getY() - 11, 56, 11, juce::Justification::centred, false);
 
-    // 6 Module panels + titles
+    // 6 Module bays (gracefully dimmed when OFF!)
     const char* titles[6] = { "TAPE", "SAMPLER", "SATURATION", "TONE", "DYNAMICS", "MOVEMENT" };
     for (size_t i = 0; i < 6; ++i)
     {
-        ui::drawHardwarePanel(g, moduleBounds_[i], 6.0f, true, true, &brushedTexture_);
-        g.setColour(ui::Palette::kIvory);
-        g.setFont(juce::Font(juce::FontOptions(12.5f, juce::Font::bold)));
+        const bool isOn = moduleEnabledState_[i];
+        ui::drawHardwarePanel(g, moduleBounds_[i], 6.0f, true, &steelTexture_, !isOn, false);
+        g.setColour(isOn ? ui::Palette::kIvory : ui::Palette::kIvoryDim);
+        g.setFont(ui::makeRetroFont(12.0f, true));
         g.drawText(titles[i],
                    static_cast<int>(moduleBounds_[i].getX() + 34.0f),
-                   static_cast<int>(moduleBounds_[i].getY() + 6.0f),
+                   static_cast<int>(moduleBounds_[i].getY() + 7.0f),
                    static_cast<int>(moduleBounds_[i].getWidth() - 44.0f),
                    20, juce::Justification::centredLeft, false);
 
-        g.setColour(ui::Palette::kPanelBevelDark.withAlpha(0.75f));
-        g.drawHorizontalLine(static_cast<int>(moduleBounds_[i].getY() + 28.0f),
+        g.setColour(ui::Palette::kPanelBevelDark.withAlpha(0.8f));
+        g.drawHorizontalLine(static_cast<int>(moduleBounds_[i].getY() + 30.0f),
                              moduleBounds_[i].getX() + 10.0f,
                              moduleBounds_[i].getRight() - 10.0f);
     }
 
-    // Bottom routing + preset category panels
-    ui::drawHardwarePanel(g, routingPanelBounds_, 5.0f, false, true, &brushedTexture_);
-    ui::drawHardwarePanel(g, categoryPanelBounds_, 5.0f, false, true, &brushedTexture_);
-
+    // Bottom full-width routing bar
+    ui::drawHardwarePanel(g, bottomBarBounds_, 5.0f, false, &steelTexture_, false, false);
     g.setColour(ui::Palette::kIvoryMuted);
-    g.setFont(juce::Font(juce::FontOptions(8.5f, juce::Font::bold)));
-    g.drawText("ROUTING", static_cast<int>(routingPanelBounds_.getX() + 12),
-               static_cast<int>(routingPanelBounds_.getY() + 5), 100, 12,
-               juce::Justification::centredLeft, false);
-    g.drawText("PRESET CATEGORY", static_cast<int>(categoryPanelBounds_.getX() + 12),
-               static_cast<int>(categoryPanelBounds_.getY() + 5), 140, 12,
-               juce::Justification::centredLeft, false);
+    g.setFont(ui::makeRetroFont(9.5f, true));
+    g.drawText("ROUTING", 24, 567, 68, 22, juce::Justification::centredLeft, false);
 }
 
 void ChonkboxAudioProcessorEditor::resized()
 {
     // Top bar
-    prevPresetBtn_.setBounds(336, 17, 26, 26);
-    presetNameLabel_.setBounds(366, 17, 250, 26);
-    nextPresetBtn_.setBounds(620, 17, 26, 26);
-    savePresetBtn_.setBounds(654, 17, 48, 26);
-    dupPresetBtn_.setBounds(706, 17, 42, 26);
+    prevPresetBtn_.setBounds(342, 17, 26, 26);
+    presetDisplayBtn_.setBounds(372, 17, 238, 26);
+    nextPresetBtn_.setBounds(614, 17, 26, 26);
+    savePresetBtn_.setBounds(650, 17, 48, 26);
+    dupPresetBtn_.setBounds(702, 17, 42, 26);
+    resetBtn_.setBounds(748, 17, 54, 26);
 
-    slotABtn_.setBounds(818, 17, 28, 26);
-    slotBBtn_.setBounds(848, 17, 28, 26);
-    copySlotBtn_.setBounds(880, 17, 36, 26);
-    bypassBtn_.setBounds(952, 17, 86, 26);
+    slotABtn_.setBounds(838, 17, 28, 26);
+    slotBBtn_.setBounds(868, 17, 28, 26);
+    copySlotBtn_.setBounds(900, 17, 38, 26);
+    bypassBtn_.setBounds(970, 17, 88, 26);
 
-    // Upper macro & metering panels
-    macroPanelBounds_ = { 10.0f, 58.0f, 766.0f, 146.0f };
-    meterPanelBounds_ = { 784.0f, 58.0f, 266.0f, 146.0f };
+    // Unified upper post-chain global + metering strip
+    upperStripBounds_ = { 10.0f, 58.0f, static_cast<float>(getWidth() - 20), 146.0f };
 
-    // Hero TEXTURE knob
-    topSliders_[0]->setBounds(36, 77, 104, 104);
-    topLabels_[0]->setBounds(36, 181, 104, 14);
+    topSliders_[0]->setBounds(40, 77, 102, 102);
+    topLabels_[0]->setBounds(40, 180, 102, 14);
 
-    // 5 Macros + MIX
     const int mStartX = 166;
-    const int mW = 84;
-    const int mGap = 14;
+    const int mW = 74;
+    const int mGap = 11;
     for (size_t i = 1; i < 7; ++i)
     {
         const int x = mStartX + static_cast<int>(i - 1) * (mW + mGap);
-        topSliders_[i]->setBounds(x, 82, mW, 84);
-        topLabels_[i]->setBounds(x, 168, mW, 14);
+        topSliders_[i]->setBounds(x, 86, mW, 76);
+        topLabels_[i]->setBounds(x, 166, mW, 14);
     }
 
-    // Dual analog VU meters + I/O trim + LED bars
-    vuL_.setBounds(798, 69, 114, 66);
-    vuR_.setBounds(922, 69, 114, 66);
+    // Metering deck (right side of upper strip)
+    vuL_.setBounds(690, 74, 112, 86);
+    vuR_.setBounds(810, 74, 112, 86);
 
-    inputTrimLabel_.setBounds(800, 139, 64, 12);
-    inputTrimSlider_.setBounds(800, 149, 64, 48);
+    inputTrimLabel_.setBounds(934, 68, 68, 11);
+    inputTrimSlider_.setBounds(934, 79, 68, 52);
 
-    outputGainLabel_.setBounds(884, 139, 72, 12);
-    outputGainSlider_.setBounds(884, 149, 72, 48);
+    outputGainLabel_.setBounds(934, 134, 68, 11);
+    outputGainSlider_.setBounds(934, 145, 68, 52);
 
-    ledMeter_.setBounds(982, 142, 48, 52);
+    ledMeter_.setBounds(1012, 74, 42, 120);
 
     // 6-Module bay geometry
     constexpr int numMods = 6;
@@ -477,84 +530,83 @@ void ChonkboxAudioProcessorEditor::resized()
     const int totalW = getWidth() - 20;
     const int colW = (totalW - (numMods - 1) * gap) / numMods;
     const int modY = 212;
-    const int modH = 330;
+    const int modH = 338;
 
     for (size_t i = 0; i < numMods; ++i)
     {
         const int mx = 10 + static_cast<int>(i) * (colW + gap);
         moduleBounds_[i] = { static_cast<float>(mx), static_cast<float>(modY),
                              static_cast<float>(colW), static_cast<float>(modH) };
-        moduleLeds_[i].button->setBounds(mx + 10, modY + 5, 22, 22);
+        moduleLeds_[i].button->setBounds(mx + 10, modY + 6, 20, 20);
     }
 
-    // Helper lambdas for column inner coords
     auto colX = [&](size_t i) { return static_cast<int>(moduleBounds_[i].getX()); };
-    auto innerW = colW - 20;
-    const int dispY = modY + 34;
-    const int dispH = 56;
+    const int innerW = colW - 20;
+    const int dispY = modY + 36;
+    const int dispH = 58;
 
     // 0 — TAPE
     {
         const int x = colX(0) + 10;
         tapeReelDisplay_.setBounds(x, dispY, innerW, dispH);
-        tapePersCombo_.box->setBounds(x, dispY + 62, innerW, 22);
-        tapeSpeedCombo_.box->setBounds(x, dispY + 89, innerW, 21);
+        tapePersCombo_.box->setBounds(x, dispY + 64, innerW, 22);
+        tapeSpeedCombo_.box->setBounds(x, dispY + 90, innerW, 21);
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[0]), x, dispY + 116, 46, 56);      // BIAS
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[1]), x + 50, dispY + 116, 46, 56); // DRIVE
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[5]), x + 100, dispY + 116, 46, 56);// COMP
+        placeKnob(*moduleKnobs_[0], x, dispY + 118, 46, 56);      // BIAS
+        placeKnob(*moduleKnobs_[1], x + 51, dispY + 118, 46, 56); // DRIVE
+        placeKnob(*moduleKnobs_[5], x + 102, dispY + 118, 46, 56);// COMP
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[2]), x, dispY + 178, 46, 56);      // LOW EMPH
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[3]), x + 50, dispY + 178, 46, 56); // HIGH EMPH
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[4]), x + 100, dispY + 178, 46, 56);// HARM
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[6]), x + 46, dispY + 236, 54, 54); // MIX
+        placeKnob(*moduleKnobs_[2], x, dispY + 180, 46, 56);      // LOW
+        placeKnob(*moduleKnobs_[3], x + 51, dispY + 180, 46, 56); // HIGH
+        placeKnob(*moduleKnobs_[4], x + 102, dispY + 180, 46, 56);// HARM
+        placeKnob(*moduleKnobs_[6], x + 48, dispY + 239, 52, 54); // MIX
     }
 
     // 1 — SAMPLER
     {
         const int x = colX(1) + 10;
         samplerLcdDisplay_.setBounds(x, dispY, innerW, dispH);
-        samplerModelCombo_.box->setBounds(x, dispY + 62, innerW, 22);
+        samplerModelCombo_.box->setBounds(x, dispY + 64, innerW, 22);
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[7]), x + 2, dispY + 90, 68, 66);   // BITS
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[8]), x + 76, dispY + 90, 68, 66);  // RATE
+        placeKnob(*moduleKnobs_[7], x + 2, dispY + 94, 68, 66);   // BITS
+        placeKnob(*moduleKnobs_[8], x + 78, dispY + 94, 68, 66);  // RATE
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[9]), x + 6, dispY + 160, 62, 60);  // RECON
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[10]), x + 78, dispY + 160, 62, 60);// ALIAS
+        placeKnob(*moduleKnobs_[9], x + 6, dispY + 168, 62, 58);  // RECON
+        placeKnob(*moduleKnobs_[10], x + 80, dispY + 168, 62, 58);// ALIAS
 
-        samplerQuantCombo_.box->setBounds(x, dispY + 228, innerW, 22);
-        spOutCombo_.box->setBounds(x, dispY + 256, innerW, 22);
+        samplerQuantCombo_.box->setBounds(x, dispY + 238, innerW, 22);
+        spOutCombo_.box->setBounds(x, dispY + 266, innerW, 22);
     }
 
     // 2 — SATURATION
     {
         const int x = colX(2) + 10;
         tubeGlowDisplay_.setBounds(x, dispY, innerW, dispH);
-        satModelCombo_.box->setBounds(x, dispY + 62, innerW, 22);
+        satModelCombo_.box->setBounds(x, dispY + 64, innerW, 22);
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[11]), x + 6, dispY + 96, 62, 66);  // DRIVE
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[12]), x + 78, dispY + 96, 62, 66); // CHAR
+        placeKnob(*moduleKnobs_[11], x + 6, dispY + 104, 62, 66);  // DRIVE
+        placeKnob(*moduleKnobs_[12], x + 80, dispY + 104, 62, 66); // CHAR
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[13]), x, dispY + 184, 46, 60);     // EVEN
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[14]), x + 50, dispY + 184, 46, 60);// ODD
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[15]), x + 100, dispY + 184, 46, 60);// MIX
+        placeKnob(*moduleKnobs_[13], x, dispY + 190, 46, 62);      // EVEN
+        placeKnob(*moduleKnobs_[14], x + 51, dispY + 190, 46, 62); // ODD
+        placeKnob(*moduleKnobs_[15], x + 102, dispY + 190, 46, 62);// MIX
     }
 
     // 3 — TONE
     {
         const int x = colX(3) + 10;
         eqCurveDisplay_.setBounds(x, dispY, innerW, dispH);
-        tonePlaceCombo_.box->setBounds(x, dispY + 62, innerW, 22);
+        tonePlaceCombo_.box->setBounds(x, dispY + 64, innerW, 22);
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[16]), x, dispY + 92, 46, 64);      // LOW
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[17]), x + 50, dispY + 92, 46, 64); // MID
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[18]), x + 100, dispY + 92, 46, 64);// HIGH
+        placeKnob(*moduleKnobs_[16], x, dispY + 94, 46, 60);       // LOW
+        placeKnob(*moduleKnobs_[17], x + 51, dispY + 94, 46, 60);  // MID
+        placeKnob(*moduleKnobs_[18], x + 102, dispY + 94, 46, 60); // HIGH
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[19]), x + 2, dispY + 166, 68, 62); // HPF
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[20]), x + 76, dispY + 166, 68, 62);// LPF
+        placeKnob(*moduleKnobs_[19], x + 2, dispY + 164, 68, 62);  // HPF
+        placeKnob(*moduleKnobs_[20], x + 78, dispY + 164, 68, 62); // LPF
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[21]), x + 8, dispY + 232, 60, 56); // LO EMPH
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[22]), x + 78, dispY + 232, 60, 56);// HF SOFT
+        placeKnob(*moduleKnobs_[21], x + 8, dispY + 234, 60, 56);  // LO EMPH
+        placeKnob(*moduleKnobs_[22], x + 80, dispY + 234, 60, 56); // HF SOFT
     }
 
     // 4 — DYNAMICS
@@ -562,11 +614,11 @@ void ChonkboxAudioProcessorEditor::resized()
         const int x = colX(4) + 10;
         grMeter_.setBounds(x, dispY, innerW, dispH + 8);
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[23]), x + 42, dispY + 76, 62, 62);  // COMP
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[24]), x + 2, dispY + 146, 68, 64);  // ATTACK
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[25]), x + 76, dispY + 146, 68, 64); // RELEASE
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[26]), x + 8, dispY + 220, 60, 60);  // DENSITY
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[27]), x + 78, dispY + 220, 60, 60); // MIX
+        placeKnob(*moduleKnobs_[23], x + 43, dispY + 78, 62, 62);  // COMP
+        placeKnob(*moduleKnobs_[24], x + 2, dispY + 148, 68, 64);  // ATTACK
+        placeKnob(*moduleKnobs_[25], x + 78, dispY + 148, 68, 64); // RELEASE
+        placeKnob(*moduleKnobs_[26], x + 8, dispY + 224, 60, 60);  // DENSITY
+        placeKnob(*moduleKnobs_[27], x + 80, dispY + 224, 60, 60); // MIX
     }
 
     // 5 — MOVEMENT
@@ -574,31 +626,23 @@ void ChonkboxAudioProcessorEditor::resized()
         const int x = colX(5) + 10;
         movementWaveDisplay_.setBounds(x, dispY, innerW, dispH);
 
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[28]), x + 6, dispY + 68, 62, 60);   // WOW
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[29]), x + 78, dispY + 68, 62, 60);  // FLUTTER
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[30]), x + 6, dispY + 134, 62, 60);  // DRIFT
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[31]), x + 78, dispY + 134, 62, 60); // NOISE
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[32]), x, dispY + 204, 46, 62);      // JITTER
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[33]), x + 50, dispY + 204, 46, 62); // WIDTH
-        placeKnob(const_cast<MiniKnob&>(*moduleKnobs_[34]), x + 98, dispY + 204, 50, 68); // SEED
+        placeKnob(*moduleKnobs_[28], x + 6, dispY + 70, 62, 60);   // WOW
+        placeKnob(*moduleKnobs_[29], x + 80, dispY + 70, 62, 60);  // FLUTTER
+        placeKnob(*moduleKnobs_[30], x + 6, dispY + 138, 62, 60);  // DRIFT
+        placeKnob(*moduleKnobs_[31], x + 80, dispY + 138, 62, 60); // NOISE
+        placeKnob(*moduleKnobs_[32], x, dispY + 210, 46, 62);      // JITTER
+        placeKnob(*moduleKnobs_[33], x + 51, dispY + 210, 46, 62); // WIDTH
+        placeKnob(*moduleKnobs_[34], x + 98, dispY + 210, 52, 68); // SEED
     }
 
-    // Bottom strip: routing + category pills
-    routingPanelBounds_ = { 10.0f, 550.0f, 458.0f, 58.0f };
-    categoryPanelBounds_ = { 476.0f, 550.0f, 574.0f, 58.0f };
+    // Clean full-width bottom routing bar
+    bottomBarBounds_ = { 10.0f, 558.0f, static_cast<float>(getWidth() - 20), 52.0f };
+    routingCombo_.box->setBounds(94, 571, 152, 26);
+    routingFlow_.setBounds(268, 566, 620, 36);
+    scaleBtn_.setBounds(getWidth() - 108, 571, 52, 26);
+    helpBtn_.setBounds(getWidth() - 50, 571, 30, 26);
 
-    routingCombo_.box->setBounds(22, 571, 144, 24);
-    routingFlow_.setBounds(174, 566, 286, 34);
-
-    // Preset category filter pills
-    int px = 488;
-    const int py = 572;
-    const int ph = 22;
-    for (auto& pill : categoryPills_)
-    {
-        const int pw = std::max(36, pill->getButtonText().length() * 6 + 14);
-        pill->setBounds(px, py, pw, ph);
-        px += pw + 4;
-    }
+    if (presetOverlay_)
+        presetOverlay_->setBounds(getLocalBounds());
 }
 } // namespace chonkbox

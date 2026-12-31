@@ -6,42 +6,59 @@ namespace chonkbox::ui
 {
 namespace Palette
 {
-inline const juce::Colour kChassisDark{ 0xff111112 };
-inline const juce::Colour kPanelBase{ 0xff1b1b1d };
-inline const juce::Colour kPanelRecessed{ 0xff131315 };
-inline const juce::Colour kPanelBevelLight{ 0xff363539 };
-inline const juce::Colour kPanelBevelDark{ 0xff0b0b0c };
-inline const juce::Colour kAmber{ 0xfff5a238 };
-inline const juce::Colour kAmberBright{ 0xffffcb6b };
-inline const juce::Colour kAmberGlow{ 0x55f5a238 };
-inline const juce::Colour kAmberDim{ 0xff6e4618 };
-inline const juce::Colour kLcdBg{ 0xff191006 };
-inline const juce::Colour kVuFaceLight{ 0xfff2c57c };
-inline const juce::Colour kVuFaceEdge{ 0xffc8822e };
-inline const juce::Colour kIvory{ 0xfff0e9dc };
-inline const juce::Colour kIvoryMuted{ 0xffa79e90 };
-inline const juce::Colour kLedGreen{ 0xff7bd64f };
-inline const juce::Colour kLedRed{ 0xffe44a32 };
+// Matte gunmetal / charcoal-slate powder-coated chassis
+inline const juce::Colour kChassisDark{ 0xff121514 };
+inline const juce::Colour kPanelBase{ 0xff1b1f1d };
+inline const juce::Colour kPanelUpper{ 0xff222725 };
+inline const juce::Colour kPanelRecessed{ 0xff0f1311 };
+inline const juce::Colour kPanelBevelLight{ 0xff3b423e };
+inline const juce::Colour kPanelBevelDark{ 0xff0a0c0b };
+
+// Aged dusty phosphor green (Akai S950 / Tektronix CRT inspired — calm, non-neon!)
+inline const juce::Colour kPhosphor{ 0xff88c999 };
+inline const juce::Colour kPhosphorBright{ 0xffb2e3be };
+inline const juce::Colour kPhosphorGlow{ 0x4588c999 };
+inline const juce::Colour kPhosphorDim{ 0xff3e6148 };
+inline const juce::Colour kLcdBg{ 0xff0a130d };
+
+// Vintage sage-tinted VU face
+inline const juce::Colour kVuFaceLight{ 0xffb8cbb4 };
+inline const juce::Colour kVuFaceEdge{ 0xff708a6f };
+
+// Bone-ivory silkscreen labels
+inline const juce::Colour kIvory{ 0xffdedbcc };
+inline const juce::Colour kIvoryMuted{ 0xff8f9489 };
+inline const juce::Colour kIvoryDim{ 0xff525853 };
+
+// Muted terracotta warning/clip only
+inline const juce::Colour kWarnRed{ 0xffc9523b };
+inline const juce::Colour kLedAmber{ 0xffd2a452 };
 } // namespace Palette
 
-/** Draws a subtle machined screw fastener at (cx, cy). */
+/** Authentic old-school computer monospace font (Menlo / Courier New fallback). */
+[[nodiscard]] juce::Font makeRetroFont(float height, bool bold = false);
+
+/** Draws a subtle machined hex/slotted screw fastener at (cx, cy). */
 void drawHardwareScrew(juce::Graphics& g, float cx, float cy, float radius);
 
-/** Draws a raised dark brushed hardware panel with beveled border and optional screws. */
+/** Draws an isometric 3D angled slatted milk crate icon (Crates / CRATEWARMER logo). */
+void drawMilkCrateLogo(juce::Graphics& g, juce::Rectangle<float> bounds);
+
+/** Draws a raised matte powder-coated gunmetal steel panel with beveled edges. */
 void drawHardwarePanel(juce::Graphics& g,
                        juce::Rectangle<float> bounds,
                        float cornerRadius,
                        bool withScrews = true,
-                       bool withTexture = false,
-                       const juce::Image* brushedTexture = nullptr);
+                       const juce::Image* steelTexture = nullptr,
+                       bool dimmed = false,
+                       bool slightlyLighter = false);
 
-/** Generates a tileable dark brushed charcoal anodized metal texture. */
-[[nodiscard]] juce::Image makeBrushedMetalTexture(int width, int height);
+/** Generates a gritty tileable matte powder-coated steel texture with fine wear. */
+[[nodiscard]] juce::Image makeGrittySteelTexture(int width, int height);
 
 /**
- * Custom vintage hardware LookAndFeel for CRATEWARMER.
- * Tactile brushed rotary knobs with glowing amber arcs, ivory pointer ticks,
- * engraved dark combo boxes, amber LED power toggles, and warm category pills.
+ * Custom vintage 1988 drum-sampler LookAndFeel for CRATEWARMER (by Crates).
+ * Dusty phosphor green LEDs/arcs, bone-ivory retro monospace silkscreen, tactile knobs.
  */
 class CratewarmerLookAndFeel final : public juce::LookAndFeel_V4
 {
@@ -66,6 +83,9 @@ public:
                       int buttonX, int buttonY, int buttonW, int buttonH,
                       juce::ComboBox& box) override;
 
+    juce::Font getComboBoxFont(juce::ComboBox&) override;
+    juce::Font getPopupMenuFont() override;
+
     void drawButtonBackground(juce::Graphics& g,
                               juce::Button& button,
                               const juce::Colour& backgroundColour,
@@ -78,5 +98,12 @@ public:
                         bool shouldDrawButtonAsDown) override;
 
     void drawPopupMenuBackground(juce::Graphics& g, int width, int height) override;
+
+    void drawBubble(juce::Graphics& g,
+                    juce::BubbleComponent& comp,
+                    const juce::Point<float>& tip,
+                    const juce::Rectangle<float>& body) override;
+
+    juce::Font getSliderPopupFont(juce::Slider&) override;
 };
 } // namespace chonkbox::ui

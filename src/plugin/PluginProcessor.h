@@ -73,12 +73,12 @@ private:
     std::atomic<float>* bypassParam_ = nullptr;
     std::atomic<float>* routingParam_ = nullptr;
 
-    // Global macros
+    // Global post-chain controls
     std::atomic<float>* macroTextureParam_ = nullptr;
     std::atomic<float>* macroWarmthParam_ = nullptr;
     std::atomic<float>* macroCrunchParam_ = nullptr;
+    std::atomic<float>* macroGlitchParam_ = nullptr;
     std::atomic<float>* macroWeightParam_ = nullptr;
-    std::atomic<float>* macroMovementParam_ = nullptr;
     std::atomic<float>* macroToneParam_ = nullptr;
 
     // Tape

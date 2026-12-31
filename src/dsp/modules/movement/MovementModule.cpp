@@ -200,11 +200,11 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
         double sig = dryFrame[idx];
         if (modActive)
         {
-            // Subtle stereo phase offset between L & R modulation.
-            const double stereoOffset = (ch == 1) ? (0.45 * static_cast<double>(width)) : 0.0;
-            const double wowVal = std::sin(wowPhase_ + stereoOffset);
-            const double flutterVal = 0.65 * std::sin(flutterPhaseA_ + stereoOffset * 1.3)
-                                    + 0.35 * std::sin(flutterPhaseB_ - stereoOffset);
+            // Keep wow/flutter/drift strictly IN PHASE across L & R like a real tape capstan
+            // so hip-hop samples stay tight in the center (no wide stereo chorus!).
+            const double wowVal = std::sin(wowPhase_);
+            const double flutterVal = 0.65 * std::sin(flutterPhaseA_)
+                                    + 0.35 * std::sin(flutterPhaseB_);
             const double delayMs = baseDelayMs + wowVal * wowDepthMs
                                  + flutterVal * flutterDepthMs + driftState_ * driftDepthMs;
             sig = readCubic(idx, delayMs * 0.001 * sampleRate_);

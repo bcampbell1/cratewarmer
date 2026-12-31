@@ -24,141 +24,182 @@ void PresetManager::buildFactoryPresets()
 
     presets_.clear();
 
-    // 1. Balanced Vintage (Default)
+    // 0. INIT - Clean (exact default load state — zero coloration!)
     presets_.push_back({
-        "Balanced Vintage", "Butter", true, {},
-        { { kRouting, 0 }, { kMacroTexture, 0.50f }, { kMacroWarmth, 0.50f }, { kMacroCrunch, 0.50f },
-          { kMacroWeight, 0.50f }, { kMacroMovement, 0.50f }, { kMacroTone, 0.50f },
-          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.25f }, { kTapeBias, 0.50f },
-          { kTapeHarmonics, 0.30f }, { kTapeLowEmph, 0.30f }, { kTapeHighEmph, 0.50f }, { kTapeComp, 0.20f }, { kTapeMix, 0.80f },
+        "INIT - Clean", "Clean Color",
+        "All modules OFF, neutral post-chain (transparent pass-through)",
+        true, {}, {}
+    });
+
+    // 1. Soul Velvet 15 ips
+    presets_.push_back({
+        "Soul Velvet 15 ips", "Soul",
+        "Silky Vintage Tape • gentle Tube bloom • soft glue for Rhodes & soul loops",
+        true, {},
+        { { kRouting, 2 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.34f },
+          { kTapeBias, 0.56f }, { kTapeLowEmph, 0.42f }, { kTapeHighEmph, 0.44f }, { kTapeComp, 0.25f }, { kTapeMix, 0.85f },
+          { kSatEnabled, 1 }, { kSatModel, 0 }, { kSatDrive, 0.22f }, { kSatEven, 0.58f }, { kSatOdd, 0.14f }, { kSatMix, 0.50f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLowDb, 1.5f }, { kToneHighDb, -1.2f }, { kToneHfSoften, 0.28f },
+          { kDynEnabled, 1 }, { kDynComp, 0.28f }, { kDynAttackMs, 18.0f }, { kDynReleaseMs, 160.0f }, { kDynDensity, 0.32f }, { kDynMix, 0.65f },
+          { kMacroWarmth, 0.25f }, { kMacroWeight, 0.18f } }
+    });
+
+    // 2. SP-1200 Boom Bap Kick/Snare
+    presets_.push_back({
+        "SP-1200 Boom Bap", "SP Character",
+        "26.04 kHz 12-bit linear • Out 1-2 SSM2044 snap • Transformer punch",
+        true, {},
+        { { kRouting, 1 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 26040.0f },
-          { kSamplerRecon, 0.65f }, { kSamplerAlias, 0.50f }, { kSamplerQuantMode, 0 }, { kSp1200OutMode, 0 },
-          { kSatEnabled, 1 }, { kSatModel, 0 }, { kSatDrive, 0.20f }, { kSatCharacter, 0.45f }, { kSatEven, 0.30f }, { kSatOdd, 0.25f }, { kSatMix, 0.55f },
-          { kToneEnabled, 1 }, { kTonePlacement, 2 }, { kToneLowDb, 0.0f }, { kToneMidDb, 0.0f }, { kToneHighDb, 0.0f },
-          { kToneHpfHz, 20.0f }, { kToneLpfHz, 20000.0f }, { kToneLowEmph, 0.15f }, { kToneHfSoften, 0.10f },
-          { kDynEnabled, 1 }, { kDynComp, 0.20f }, { kDynAttackMs, 12.0f }, { kDynReleaseMs, 120.0f }, { kDynDensity, 0.25f }, { kDynMix, 0.75f },
-          { kMovEnabled, 1 }, { kMovWow, 0.0f }, { kMovFlutter, 0.0f }, { kMovDrift, 0.0f }, { kMovNoise, 0.0f }, { kMovClockInstab, 0.0f }, { kMovWidth, 0.50f } }
+          { kSamplerRecon, 0.86f }, { kSamplerAlias, 0.58f }, { kSamplerQuantMode, 0 }, { kSp1200OutMode, 0 },
+          { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.36f }, { kSatCharacter, 0.62f }, { kSatEven, 0.30f }, { kSatOdd, 0.45f }, { kSatMix, 0.62f },
+          { kDynEnabled, 1 }, { kDynComp, 0.42f }, { kDynAttackMs, 11.0f }, { kDynReleaseMs, 95.0f }, { kDynDensity, 0.48f }, { kDynMix, 0.80f },
+          { kToneEnabled, 1 }, { kTonePlacement, 2 }, { kToneLowDb, 2.2f }, { kToneLowEmph, 0.40f }, { kToneHighDb, 0.5f },
+          { kMacroWeight, 0.22f }, { kMacroCrunch, 0.12f } }
     });
 
-    // 2. Soul Break • Buttery Crunch
+    // 3. SP-1200 Raw Hats (Out 7-8)
     presets_.push_back({
-        "Soul Break - Buttery Crunch", "Soul", true, {},
-        { { kRouting, 0 }, { kMacroTexture, 0.56f }, { kMacroWarmth, 0.68f }, { kMacroCrunch, 0.54f }, { kMacroWeight, 0.62f },
-          { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.38f }, { kTapeLowEmph, 0.45f }, { kTapeMix, 0.85f },
-          { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 26040.0f }, { kSamplerRecon, 0.70f }, { kSamplerAlias, 0.48f }, { kSp1200OutMode, 0 },
-          { kSatEnabled, 1 }, { kSatModel, 0 }, { kSatDrive, 0.35f }, { kSatEven, 0.55f }, { kSatMix, 0.65f },
-          { kToneLowDb, 1.5f }, { kToneHighDb, -1.0f }, { kToneHfSoften, 0.25f },
-          { kDynComp, 0.35f }, { kDynDensity, 0.40f }, { kDynMix, 0.80f },
-          { kMovWow, 0.10f }, { kMovFlutter, 0.05f }, { kMovNoise, 0.06f } }
+        "SP-1200 Raw Hats", "SP Character",
+        "Unfiltered Out 7-8 crunch • ringing 26 kHz foldover • sharp hi-hat sizzle",
+        true, {},
+        { { kRouting, 1 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 11.5f }, { kSamplerRateHz, 24000.0f },
+          { kSamplerRecon, 0.10f }, { kSamplerAlias, 0.96f }, { kSamplerQuantMode, 1 }, { kSp1200OutMode, 2 },
+          { kToneEnabled, 1 }, { kTonePlacement, 2 }, { kToneHpfHz, 260.0f }, { kToneHighDb, 1.8f },
+          { kSatEnabled, 1 }, { kSatModel, 2 }, { kSatDrive, 0.28f }, { kSatOdd, 0.55f }, { kSatMix, 0.48f },
+          { kMacroTexture, 0.72f }, { kMacroCrunch, 0.25f } }
     });
 
-    // 3. Silky Butter Bus
+    // 4. MPC60 Tight Drums
     presets_.push_back({
-        "Silky Butter Bus", "Butter", true, {},
-        { { kRouting, 2 }, { kMacroTexture, 0.34f }, { kMacroWarmth, 0.70f }, { kMacroWeight, 0.58f },
-          { kTapePersonality, 0 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.22f }, { kTapeBias, 0.60f }, { kTapeMix, 0.70f },
-          { kSamplerEnabled, 0 },
-          { kSatEnabled, 1 }, { kSatModel, 3 }, { kSatDrive, 0.24f }, { kSatMix, 0.50f },
-          { kToneLowDb, 0.8f }, { kToneHighDb, 0.6f }, { kToneHfSoften, 0.15f },
-          { kDynComp, 0.28f }, { kDynAttackMs, 20.0f }, { kDynReleaseMs, 180.0f }, { kDynDensity, 0.38f }, { kDynMix, 0.65f },
-          { kMovWow, 0.0f }, { kMovFlutter, 0.0f }, { kMovNoise, 0.0f } }
-    });
-
-    // 4. Clean Analog Sheen
-    presets_.push_back({
-        "Clean Analog Sheen", "Clean Color", true, {},
-        { { kRouting, 5 }, { kMacroTexture, 0.26f }, { kMacroWarmth, 0.58f }, { kMacroTone, 0.58f },
-          { kTapePersonality, 0 }, { kTapeSpeed, 2 }, { kTapeDrive, 0.18f }, { kTapeHighEmph, 0.62f }, { kTapeMix, 0.55f },
-          { kSamplerEnabled, 0 },
-          { kSatEnabled, 1 }, { kSatModel, 3 }, { kSatDrive, 0.18f }, { kSatEven, 0.35f }, { kSatMix, 0.45f },
-          { kToneLowDb, 0.5f }, { kToneHighDb, 1.2f }, { kToneHfSoften, 0.0f },
-          { kDynComp, 0.15f }, { kDynDensity, 0.22f }, { kDynMix, 0.50f },
-          { kMovWow, 0.0f }, { kMovFlutter, 0.0f }, { kMovNoise, 0.0f } }
-    });
-
-    // 5. Warm Reel 7.5
-    presets_.push_back({
-        "Warm Reel 7.5", "Tape", true, {},
-        { { kRouting, 0 }, { kMacroTexture, 0.45f }, { kMacroWarmth, 0.78f }, { kMacroTone, 0.36f },
-          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.52f }, { kTapeBias, 0.55f },
-          { kTapeLowEmph, 0.65f }, { kTapeHighEmph, 0.36f }, { kTapeComp, 0.42f }, { kTapeMix, 0.92f },
-          { kSamplerEnabled, 0 },
-          { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.25f }, { kSatMix, 0.45f },
-          { kToneHfSoften, 0.30f },
-          { kMovWow, 0.18f }, { kMovFlutter, 0.12f }, { kMovDrift, 0.16f }, { kMovNoise, 0.10f } }
-    });
-
-    // 6. SP-1200 Raw Grit
-    presets_.push_back({
-        "SP-1200 Raw Grit", "SP Character", true, {},
-        { { kRouting, 1 }, { kMacroTexture, 0.76f }, { kMacroCrunch, 0.72f }, { kMacroWeight, 0.58f },
-          { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 26040.0f },
-          { kSamplerRecon, 0.22f }, { kSamplerAlias, 0.90f }, { kSamplerQuantMode, 1 }, { kSp1200OutMode, 2 },
-          { kTapePersonality, 1 }, { kTapeDrive, 0.30f }, { kTapeMix, 0.55f },
-          { kSatEnabled, 1 }, { kSatModel, 2 }, { kSatDrive, 0.36f }, { kSatOdd, 0.55f }, { kSatMix, 0.55f },
-          { kDynComp, 0.45f }, { kDynAttackMs, 8.0f }, { kDynReleaseMs, 95.0f }, { kDynDensity, 0.52f }, { kDynMix, 0.85f } }
-    });
-
-    // 7. SP-1200 Dynamic Tom
-    presets_.push_back({
-        "SP-1200 Dynamic Tom", "SP Character", true, {},
-        { { kRouting, 1 }, { kMacroTexture, 0.58f }, { kMacroWarmth, 0.62f }, { kMacroCrunch, 0.55f },
-          { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 26040.0f },
-          { kSamplerRecon, 0.92f }, { kSamplerAlias, 0.55f }, { kSamplerQuantMode, 0 }, { kSp1200OutMode, 0 },
-          { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.32f }, { kSatMix, 0.55f },
-          { kToneLowDb, 2.0f }, { kToneLowEmph, 0.45f },
-          { kDynComp, 0.38f }, { kDynDensity, 0.42f } }
-    });
-
-    // 8. Dusty MPC60 Groove
-    presets_.push_back({
-        "Dusty MPC60 Groove", "Dust", true, {},
-        { { kRouting, 4 }, { kMacroTexture, 0.62f }, { kMacroWarmth, 0.64f }, { kMacroMovement, 0.60f },
+        "MPC60 Tight Drums", "Boom Bap",
+        "40 kHz companded 12-bit • L4003 pre/de-emphasis sheen • punchy bus glue",
+        true, {},
+        { { kRouting, 3 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 1 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 40000.0f },
-          { kSamplerRecon, 0.85f }, { kSamplerAlias, 0.38f }, { kSamplerQuantMode, 0 },
-          { kTapePersonality, 1 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.36f }, { kTapeMix, 0.78f },
-          { kToneLpfHz, 12500.0f }, { kToneHfSoften, 0.35f },
-          { kMovWow, 0.22f }, { kMovFlutter, 0.14f }, { kMovDrift, 0.20f }, { kMovNoise, 0.32f }, { kMovClockInstab, 0.18f } }
+          { kSamplerRecon, 0.92f }, { kSamplerAlias, 0.28f }, { kSamplerQuantMode, 0 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.28f }, { kTapeComp, 0.30f }, { kTapeMix, 0.65f },
+          { kDynEnabled, 1 }, { kDynComp, 0.48f }, { kDynAttackMs, 14.0f }, { kDynReleaseMs, 85.0f }, { kDynDensity, 0.50f }, { kDynMix, 0.75f },
+          { kMacroWeight, 0.28f }, { kMacroTexture, 0.56f } }
     });
 
-    // 9. 90s Boom Bap Drums
+    // 5. Akai S950 Warm Chop
     presets_.push_back({
-        "90s Boom Bap Drums", "Boom Bap", true, {},
-        { { kRouting, 3 }, { kMacroTexture, 0.68f }, { kMacroCrunch, 0.64f }, { kMacroWeight, 0.74f },
-          { kSamplerEnabled, 1 }, { kSamplerModel, 2 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 18500.0f },
-          { kSamplerRecon, 0.90f }, { kSamplerAlias, 0.25f }, { kSamplerQuantMode, 0 },
-          { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.48f }, { kSatCharacter, 0.65f }, { kSatMix, 0.72f },
-          { kTapePersonality, 2 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.38f }, { kTapeLowEmph, 0.55f },
-          { kDynComp, 0.52f }, { kDynAttackMs, 10.0f }, { kDynReleaseMs, 90.0f }, { kDynDensity, 0.60f }, { kDynMix, 0.85f } }
+        "S950 Warm Chop", "Soul",
+        "18 kHz variable rate • steep MF6-50 Butterworth roll-off • fat sample body",
+        true, {},
+        { { kRouting, 0 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 2 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 18000.0f },
+          { kSamplerRecon, 0.95f }, { kSamplerAlias, 0.18f }, { kSamplerQuantMode, 0 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.32f }, { kTapeLowEmph, 0.48f }, { kTapeMix, 0.72f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLowDb, 1.8f }, { kToneHfSoften, 0.20f },
+          { kMacroWarmth, 0.28f }, { kMacroWeight, 0.20f } }
     });
 
-    // 10. Lo-Fi Destroyed
+    // 6. S950 Dark Sub Bass
     presets_.push_back({
-        "Lo-Fi Destroyed", "Destroy", true, {},
-        { { kRouting, 4 }, { kMacroTexture, 0.95f }, { kMacroCrunch, 0.92f }, { kMacroMovement, 0.80f }, { kMacroTone, 0.28f },
-          { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 8.0f }, { kSamplerRateHz, 11500.0f },
-          { kSamplerRecon, 0.15f }, { kSamplerAlias, 0.95f }, { kSamplerQuantMode, 3 }, { kSp1200OutMode, 2 },
-          { kTapePersonality, 2 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.85f }, { kTapeBias, 0.18f }, { kTapeComp, 0.65f }, { kTapeMix, 1.0f },
-          { kSatEnabled, 1 }, { kSatModel, 2 }, { kSatDrive, 0.78f }, { kSatOdd, 0.85f }, { kSatMix, 0.85f },
-          { kToneHpfHz, 180.0f }, { kToneLpfHz, 5200.0f }, { kToneHfSoften, 0.60f },
-          { kDynComp, 0.70f }, { kDynDensity, 0.75f }, { kDynMix, 0.90f },
-          { kMovWow, 0.45f }, { kMovFlutter, 0.35f }, { kMovDrift, 0.40f }, { kMovNoise, 0.48f }, { kMovClockInstab, 0.55f } }
+        "S950 Dark Bass", "Boom Bap",
+        "11.5 kHz Butterworth filter • Transformer LF weight • tight mono punch",
+        true, {},
+        { { kRouting, 1 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 2 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 11500.0f },
+          { kSamplerRecon, 1.0f }, { kSamplerAlias, 0.10f }, { kSamplerQuantMode, 0 },
+          { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.52f }, { kSatCharacter, 0.72f }, { kSatEven, 0.25f }, { kSatOdd, 0.50f }, { kSatMix, 0.78f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLpfHz, 4200.0f }, { kToneLowDb, 2.5f }, { kToneLowEmph, 0.55f },
+          { kMacroWeight, 0.38f }, { kMacroTone, 0.35f } }
+    });
+
+    // 7. Buttery Master Bus
+    presets_.push_back({
+        "Buttery Master Bus", "Butter",
+        "No sampler • Studio 30 ips tape • Console sheen • gentle bus glue",
+        true, {},
+        { { kRouting, 5 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 2 }, { kTapeDrive, 0.20f }, { kTapeBias, 0.62f },
+          { kTapeLowEmph, 0.24f }, { kTapeHighEmph, 0.58f }, { kTapeComp, 0.18f }, { kTapeMix, 0.65f },
+          { kSatEnabled, 1 }, { kSatModel, 3 }, { kSatDrive, 0.22f }, { kSatEven, 0.42f }, { kSatOdd, 0.15f }, { kSatMix, 0.48f },
+          { kDynEnabled, 1 }, { kDynComp, 0.20f }, { kDynAttackMs, 24.0f }, { kDynReleaseMs, 190.0f }, { kDynDensity, 0.28f }, { kDynMix, 0.50f },
+          { kMacroWarmth, 0.22f }, { kMacroTone, 0.54f } }
+    });
+
+    // 8. Hot Reel 7.5 ips
+    presets_.push_back({
+        "Hot Reel 7.5 ips", "Tape",
+        "Saturated slow tape • deep head bump • mono-tight capstan wobble",
+        true, {},
+        { { kRouting, 0 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 2 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.58f }, { kTapeBias, 0.42f },
+          { kTapeLowEmph, 0.68f }, { kTapeHighEmph, 0.32f }, { kTapeComp, 0.48f }, { kTapeMix, 0.90f },
+          { kMovEnabled, 1 }, { kMovWow, 0.20f }, { kMovFlutter, 0.14f }, { kMovDrift, 0.18f }, { kMovNoise, 0.08f }, { kMovWidth, 0.50f },
+          { kMacroWarmth, 0.30f }, { kMacroTone, 0.36f } }
+    });
+
+    // 9. Dusty Crate Vinyl
+    presets_.push_back({
+        "Dusty Crate Vinyl", "Dust",
+        "MPC60 + mono wobble • tasteful dust & hiss • rolled-off old-record warmth",
+        true, {},
+        { { kRouting, 4 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 1 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 32000.0f },
+          { kSamplerRecon, 0.85f }, { kSamplerAlias, 0.35f },
+          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.32f }, { kTapeMix, 0.72f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 65.0f }, { kToneLpfHz, 9500.0f }, { kToneHfSoften, 0.35f },
+          { kMovEnabled, 1 }, { kMovWow, 0.24f }, { kMovFlutter, 0.16f }, { kMovDrift, 0.22f }, { kMovNoise, 0.28f }, { kMovClockInstab, 0.20f }, { kMovWidth, 0.44f },
+          { kMacroWarmth, 0.24f }, { kMacroGlitch, 0.08f } }
+    });
+
+    // 10. Clean Analog Glow
+    presets_.push_back({
+        "Clean Analog Glow", "Clean Color",
+        "Subtle Tube + Studio Tape warmth • zero degradation • airy sheen",
+        true, {},
+        { { kRouting, 5 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 2 }, { kTapeDrive, 0.15f }, { kTapeMix, 0.45f },
+          { kSatEnabled, 1 }, { kSatModel, 0 }, { kSatDrive, 0.16f }, { kSatEven, 0.40f }, { kSatMix, 0.35f },
+          { kMacroWarmth, 0.18f }, { kMacroTone, 0.56f } }
+    });
+
+    // 11. Broken Tape Glitch
+    presets_.push_back({
+        "Broken Tape Glitch", "Destroy",
+        "Grid-locked micro-glitches • 9-bit SP crunch • heavy wobble & Transistor bite",
+        true, {},
+        { { kRouting, 4 },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 9.0f }, { kSamplerRateHz, 14500.0f },
+          { kSamplerRecon, 0.20f }, { kSamplerAlias, 0.88f }, { kSamplerQuantMode, 3 }, { kSp1200OutMode, 2 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 2 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.72f }, { kTapeBias, 0.25f }, { kTapeMix, 0.90f },
+          { kSatEnabled, 1 }, { kSatModel, 2 }, { kSatDrive, 0.62f }, { kSatOdd, 0.78f }, { kSatMix, 0.72f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 150.0f }, { kToneLpfHz, 7200.0f },
+          { kMovEnabled, 1 }, { kMovWow, 0.32f }, { kMovFlutter, 0.28f }, { kMovNoise, 0.22f }, { kMovClockInstab, 0.42f }, { kMovWidth, 0.45f },
+          { kMacroTexture, 0.88f }, { kMacroCrunch, 0.45f }, { kMacroGlitch, 0.55f } }
     });
 }
 
 juce::StringArray PresetManager::getCategories() const
 {
-    return { "All", "Butter", "Soul", "Tape", "SP Character", "Dust", "Boom Bap", "Destroy", "Clean Color" };
+    return { "All", "Butter", "Soul", "Tape", "SP Character", "Dust", "Boom Bap", "Destroy", "Clean Color", "User" };
 }
 
-std::vector<int> PresetManager::getIndicesForCategory(const juce::String& category) const
+std::vector<int> PresetManager::getIndicesForCategory(const juce::String& category,
+                                                      const juce::String& searchQuery) const
 {
     std::vector<int> indices;
     const bool all = category.isEmpty() || category.equalsIgnoreCase("All");
+    const auto query = searchQuery.trim().toLowerCase();
+
     for (size_t i = 0; i < presets_.size(); ++i)
     {
-        if (all || presets_[i].category.equalsIgnoreCase(category))
-            indices.push_back(static_cast<int>(i));
+        const auto& p = presets_[i];
+        if (!all && !p.category.equalsIgnoreCase(category))
+            continue;
+        if (query.isNotEmpty()
+            && !p.name.toLowerCase().contains(query)
+            && !p.description.toLowerCase().contains(query)
+            && !p.category.toLowerCase().contains(query))
+            continue;
+        indices.push_back(static_cast<int>(i));
     }
     return indices;
 }
@@ -171,8 +212,13 @@ juce::String PresetManager::getCurrentName() const
 juce::String PresetManager::getPresetName(int index) const
 {
     if (index < 0 || index >= static_cast<int>(presets_.size()))
-        return "Balanced Vintage";
+        return "INIT - Clean";
     return presets_[static_cast<size_t>(index)].name;
+}
+
+bool PresetManager::resetToInit()
+{
+    return loadPreset(0);
 }
 
 bool PresetManager::loadPreset(int index)
@@ -183,7 +229,6 @@ bool PresetManager::loadPreset(int index)
     const auto& entry = presets_[static_cast<size_t>(index)];
     if (entry.isFactory)
     {
-        // Reset parameters to their defaults first so partial overrides stay clean.
         for (auto* param : apvts_.processor.getParameters())
         {
             if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*>(param))
@@ -193,10 +238,7 @@ bool PresetManager::loadPreset(int index)
         for (const auto& [paramId, plainValue] : entry.factoryValues)
         {
             if (auto* ranged = apvts_.getParameter(paramId))
-            {
-                const float norm = ranged->convertTo0to1(plainValue);
-                ranged->setValueNotifyingHost(norm);
-            }
+                ranged->setValueNotifyingHost(ranged->convertTo0to1(plainValue));
         }
     }
     else if (entry.file.existsAsFile())
@@ -220,38 +262,22 @@ bool PresetManager::loadPreset(int index)
     return true;
 }
 
-bool PresetManager::loadNextInCategory(const juce::String& category)
+bool PresetManager::loadNext()
 {
-    const auto indices = getIndicesForCategory(category);
-    if (indices.empty())
-        return false;
-
-    for (size_t i = 0; i < indices.size(); ++i)
-    {
-        if (indices[i] == currentIndex_)
-            return loadPreset(indices[(i + 1) % indices.size()]);
-    }
-    return loadPreset(indices.front());
+    if (presets_.empty()) return false;
+    return loadPreset((currentIndex_ + 1) % getNumPresets());
 }
 
-bool PresetManager::loadPrevInCategory(const juce::String& category)
+bool PresetManager::loadPrev()
 {
-    const auto indices = getIndicesForCategory(category);
-    if (indices.empty())
-        return false;
-
-    for (size_t i = 0; i < indices.size(); ++i)
-    {
-        if (indices[i] == currentIndex_)
-        {
-            const size_t prev = (i == 0) ? (indices.size() - 1) : (i - 1);
-            return loadPreset(indices[prev]);
-        }
-    }
-    return loadPreset(indices.front());
+    if (presets_.empty()) return false;
+    const int prev = (currentIndex_ <= 0) ? (getNumPresets() - 1) : (currentIndex_ - 1);
+    return loadPreset(prev);
 }
 
-bool PresetManager::saveUserPreset(const juce::String& name, const juce::String& category)
+bool PresetManager::saveUserPreset(const juce::String& name,
+                                   const juce::String& category,
+                                   const juce::String& description)
 {
     const auto cleanName = name.trim();
     if (cleanName.isEmpty())
@@ -264,6 +290,7 @@ bool PresetManager::saveUserPreset(const juce::String& name, const juce::String&
     auto state = apvts_.copyState();
     state.setProperty("presetName", cleanName, nullptr);
     state.setProperty("presetCategory", category.isEmpty() ? "User" : category, nullptr);
+    state.setProperty("presetDescription", description.isEmpty() ? "Custom user preset" : description, nullptr);
 
     const auto file = dir.getChildFile(juce::File::createLegalFileName(cleanName) + ".xml");
     if (auto xml = state.createXml())
@@ -316,14 +343,17 @@ void PresetManager::refreshUserPresets()
     {
         juce::String category = "User";
         juce::String displayName = f.getFileNameWithoutExtension();
+        juce::String description = "Custom user preset";
         if (auto xml = juce::parseXML(f))
         {
             if (xml->hasAttribute("presetName"))
                 displayName = xml->getStringAttribute("presetName", displayName);
             if (xml->hasAttribute("presetCategory"))
                 category = xml->getStringAttribute("presetCategory", category);
+            if (xml->hasAttribute("presetDescription"))
+                description = xml->getStringAttribute("presetDescription", description);
         }
-        presets_.push_back({ displayName, category, false, f, {} });
+        presets_.push_back({ displayName, category, description, false, f, {} });
     }
 }
 } // namespace chonkbox
