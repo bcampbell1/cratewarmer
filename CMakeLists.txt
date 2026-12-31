@@ -77,6 +77,7 @@ set(CRATEWARMER_PLUGIN_SOURCES
     src/plugin/PresetManager.cpp
     src/ui/CratewarmerLookAndFeel.cpp
     src/ui/HardwareDisplays.cpp
+    src/ui/AboutOverlay.cpp
     src/ui/PresetBrowserOverlay.cpp
     src/ui/PluginEditor.cpp
 )

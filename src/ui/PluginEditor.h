@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ui/AboutOverlay.h"
 #include "ui/CratewarmerLookAndFeel.h"
 #include "ui/HardwareDisplays.h"
 #include "ui/PresetBrowserOverlay.h"
@@ -60,6 +61,7 @@ private:
     void placeKnob(MiniKnob& k, int x, int y, int w, int h);
     void updatePresetLabel();
     void togglePresetBrowser(bool show);
+    void toggleAboutOverlay(bool show);
     void timerCallback() override;
 
     CratewarmerAudioProcessor& processor_;
@@ -119,11 +121,12 @@ private:
     // Bottom clean routing bar + utility pills
     ui::RoutingFlowDisplay routingFlow_;
     juce::TextButton scaleBtn_{ "100%" };
-    juce::TextButton helpBtn_{ "?" };
+    juce::TextButton aboutBtn_{ "ABOUT" };
     int scaleMode_ = 1; // 0=85%, 1=100%, 2=115%
 
-    // Full Preset Browser overlay
+    // Full Preset Browser & About overlays
     std::unique_ptr<ui::PresetBrowserOverlay> presetOverlay_;
+    std::unique_ptr<ui::AboutOverlay> aboutOverlay_;
 
     // Hover helper text window (parented inside the editor for clean DAW compatibility)
     juce::TooltipWindow tooltipWindow_{ this, 380 };

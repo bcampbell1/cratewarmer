@@ -31,7 +31,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
 
     // Top bar preset browser & utility buttons
     for (auto* b : { &prevPresetBtn_, &nextPresetBtn_, &savePresetBtn_, &dupPresetBtn_,
-                     &resetBtn_, &slotABtn_, &slotBBtn_, &copySlotBtn_, &scaleBtn_, &helpBtn_ })
+                     &resetBtn_, &slotABtn_, &slotBBtn_, &copySlotBtn_, &scaleBtn_, &aboutBtn_ })
     {
         b->setColour(juce::TextButton::buttonColourId, ui::Palette::kPanelRecessed);
         b->setColour(juce::TextButton::textColourOffId, ui::Palette::kIvory);
@@ -195,7 +195,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     tapeReelDisplay_.setTooltip("Tape transport status and reel speed animation.");
     samplerLcdDisplay_.setTooltip("Shows the active sampler engine, bit depth, and sample rate.");
     tubeGlowDisplay_.setTooltip("Visualizes saturation drive level for the selected analog stage.");
-    eqCurveDisplay_.setTooltip("Interactive EQ curve — drag the LOW, MID, or HIGH nodes vertically to adjust gain.");
+    eqCurveDisplay_.setTooltip("Interactive EQ curve - drag the LOW, MID, or HIGH nodes vertically to adjust gain.");
     grMeter_.setTooltip("Shows real-time gain reduction from the DYNAMICS compressor (0 to 20 dB).");
     movementWaveDisplay_.setTooltip("Visualizes combined wow, flutter, and pitch drift modulation.");
     addAndMakeVisible(tapeReelDisplay_);
@@ -235,7 +235,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     satModelCombo_.box->setTooltip("Selects analog saturation character: Tube, Transformer, Transistor, or Console.");
     tonePlaceCombo_.box->setTooltip("Places the TONE filters Pre-chain, Post-chain, or Split across the chain.");
     routingCombo_.box->setTooltip("Selects the signal order of the 6 processing modules.");
-    routingFlow_.setTooltip("Live signal chain — click any module block to toggle it ON or OFF.");
+    routingFlow_.setTooltip("Live signal chain - click any module block to toggle it ON or OFF.");
 
     // Interactive click-to-toggle routing flowchart
     routingFlow_.onModuleClicked = [this](int modIdx) {
@@ -301,23 +301,15 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
 
     // Bottom utility buttons
     scaleBtn_.setTooltip("Cycles the plugin window scale (85%, 100%, 115%).");
-    helpBtn_.setTooltip("Opens CRATEWARMER quick tips.");
+    aboutBtn_.setTooltip("Opens About CRATEWARMER (credits, build info, and GitHub link).");
     scaleBtn_.onClick = [this] {
         scaleMode_ = (scaleMode_ + 1) % 3;
         const float factor = (scaleMode_ == 0) ? 0.85f : (scaleMode_ == 2 ? 1.15f : 1.0f);
         scaleBtn_.setButtonText(scaleMode_ == 0 ? "85%" : (scaleMode_ == 2 ? "115%" : "100%"));
         setScaleFactor(factor);
     };
-    helpBtn_.onClick = [] {
-        juce::AlertWindow::showMessageBoxAsync(
-            juce::MessageBoxIconType::InfoIcon,
-            "CRATEWARMER — Quick Tips",
-            "• Click the preset display to browse categories & search.\n"
-            "• Upper strip controls are ALWAYS ACTIVE post-chain FX (even if all 6 modules are OFF).\n"
-            "• GHOST, RING, WARP, and SUB are independent zero-latency FX — blend any or all together!\n"
-            "• Click blocks in the bottom ROUTING bar to toggle modules ON/OFF.\n"
-            "• Drag nodes directly on the TONE CRT graph to sculpt LOW/MID/HIGH.\n"
-            "• Double-click any knob to reset it; Shift-drag for fine tuning.");
+    aboutBtn_.onClick = [this] {
+        toggleAboutOverlay(!aboutOverlay_->isVisible());
     };
 
     // Preset Browser Overlay (hidden initially)
@@ -329,6 +321,13 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
         togglePresetBrowser(false);
     };
     addChildComponent(*presetOverlay_);
+
+    // About Overlay (hidden initially)
+    aboutOverlay_ = std::make_unique<ui::AboutOverlay>();
+    aboutOverlay_->onCloseRequested = [this] {
+        toggleAboutOverlay(false);
+    };
+    addChildComponent(*aboutOverlay_);
 
     updatePresetLabel();
     setSize(kBaseWidth, kBaseHeight);
@@ -405,11 +404,27 @@ void CratewarmerAudioProcessorEditor::togglePresetBrowser(bool show)
         return;
     if (show)
     {
+        if (aboutOverlay_)
+            aboutOverlay_->setVisible(false);
         presetOverlay_->refreshList();
         presetOverlay_->setBounds(getLocalBounds());
         presetOverlay_->toFront(true);
     }
     presetOverlay_->setVisible(show);
+}
+
+void CratewarmerAudioProcessorEditor::toggleAboutOverlay(bool show)
+{
+    if (!aboutOverlay_)
+        return;
+    if (show)
+    {
+        if (presetOverlay_)
+            presetOverlay_->setVisible(false);
+        aboutOverlay_->setBounds(getLocalBounds());
+        aboutOverlay_->toFront(true);
+    }
+    aboutOverlay_->setVisible(show);
 }
 
 void CratewarmerAudioProcessorEditor::timerCallback()
@@ -731,10 +746,12 @@ void CratewarmerAudioProcessorEditor::resized()
     bottomBarBounds_ = { 10.0f, 558.0f, static_cast<float>(getWidth() - 20), 52.0f };
     routingCombo_.box->setBounds(94, 571, 152, 26);
     routingFlow_.setBounds(268, 566, 620, 36);
-    scaleBtn_.setBounds(getWidth() - 108, 571, 52, 26);
-    helpBtn_.setBounds(getWidth() - 50, 571, 30, 26);
+    scaleBtn_.setBounds(getWidth() - 126, 571, 50, 26);
+    aboutBtn_.setBounds(getWidth() - 70, 571, 52, 26);
 
     if (presetOverlay_)
         presetOverlay_->setBounds(getLocalBounds());
+    if (aboutOverlay_)
+        aboutOverlay_->setBounds(getLocalBounds());
 }
 } // namespace cratewarmer

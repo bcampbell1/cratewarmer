@@ -34,7 +34,7 @@ void PresetManager::buildFactoryPresets()
     // 1. Soul Velvet 15 ips
     presets_.push_back({
         "Soul Velvet 15 ips", "Soul",
-        "Silky Vintage Tape • gentle Tube bloom • soft glue for Rhodes & soul loops",
+        "Silky Vintage Tape | gentle Tube bloom | soft glue for Rhodes & soul loops",
         true, {},
         { { kRouting, 2 },
           { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.34f },
@@ -48,7 +48,7 @@ void PresetManager::buildFactoryPresets()
     // 2. SP-1200 Boom Bap Kick/Snare
     presets_.push_back({
         "SP-1200 Boom Bap", "SP Character",
-        "26.04 kHz 12-bit linear • Out 1-2 SSM2044 snap • Transformer punch",
+        "26.04 kHz 12-bit linear | Out 1-2 SSM2044 snap | Transformer punch",
         true, {},
         { { kRouting, 1 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 26040.0f },
@@ -62,7 +62,7 @@ void PresetManager::buildFactoryPresets()
     // 3. SP-1200 Raw Hats (Out 7-8)
     presets_.push_back({
         "SP-1200 Raw Hats", "SP Character",
-        "Unfiltered Out 7-8 crunch • ringing 26 kHz foldover • sharp hi-hat sizzle",
+        "Unfiltered Out 7-8 crunch | ringing 26 kHz foldover | sharp hi-hat sizzle",
         true, {},
         { { kRouting, 1 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 11.5f }, { kSamplerRateHz, 24000.0f },
@@ -75,7 +75,7 @@ void PresetManager::buildFactoryPresets()
     // 4. MPC60 Tight Drums
     presets_.push_back({
         "MPC60 Tight Drums", "Boom Bap",
-        "40 kHz companded 12-bit • L4003 pre/de-emphasis sheen • punchy bus glue",
+        "40 kHz companded 12-bit | L4003 pre/de-emphasis sheen | punchy bus glue",
         true, {},
         { { kRouting, 3 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 1 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 40000.0f },
@@ -88,7 +88,7 @@ void PresetManager::buildFactoryPresets()
     // 5. Akai S950 Warm Chop
     presets_.push_back({
         "S950 Warm Chop", "Soul",
-        "18 kHz variable rate • steep MF6-50 Butterworth roll-off • fat sample body",
+        "18 kHz variable rate | steep MF6-50 Butterworth roll-off | fat sample body",
         true, {},
         { { kRouting, 0 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 2 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 18000.0f },
@@ -101,7 +101,7 @@ void PresetManager::buildFactoryPresets()
     // 6. S950 Dark Sub Bass
     presets_.push_back({
         "S950 Dark Bass", "Boom Bap",
-        "11.5 kHz Butterworth filter • Transformer LF weight • tight mono punch",
+        "11.5 kHz Butterworth filter | Transformer LF weight | tight mono punch",
         true, {},
         { { kRouting, 1 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 2 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 11500.0f },
@@ -114,7 +114,7 @@ void PresetManager::buildFactoryPresets()
     // 7. Buttery Master Bus
     presets_.push_back({
         "Buttery Master Bus", "Butter",
-        "No sampler • Studio 30 ips tape • Console sheen • gentle bus glue",
+        "No sampler | Studio 30 ips tape | Console sheen | gentle bus glue",
         true, {},
         { { kRouting, 5 },
           { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 2 }, { kTapeDrive, 0.20f }, { kTapeBias, 0.62f },
@@ -127,7 +127,7 @@ void PresetManager::buildFactoryPresets()
     // 8. Hot Reel 7.5 ips
     presets_.push_back({
         "Hot Reel 7.5 ips", "Tape",
-        "Saturated slow tape • deep head bump • mono-tight capstan wobble",
+        "Saturated slow tape | deep head bump | mono-tight capstan wobble",
         true, {},
         { { kRouting, 0 },
           { kTapeEnabled, 1 }, { kTapePersonality, 2 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.58f }, { kTapeBias, 0.42f },
@@ -139,7 +139,7 @@ void PresetManager::buildFactoryPresets()
     // 9. Dusty Crate Vinyl
     presets_.push_back({
         "Dusty Crate Vinyl", "Dust",
-        "MPC60 + mono wobble • tasteful dust & hiss • rolled-off old-record warmth",
+        "MPC60 + mono wobble | tasteful dust & hiss | rolled-off old-record warmth",
         true, {},
         { { kRouting, 4 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 1 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 32000.0f },
@@ -153,7 +153,7 @@ void PresetManager::buildFactoryPresets()
     // 10. Clean Analog Glow
     presets_.push_back({
         "Clean Analog Glow", "Clean Color",
-        "Subtle Tube + Studio Tape warmth • zero degradation • airy sheen",
+        "Subtle Tube + Studio Tape warmth | zero degradation | airy sheen",
         true, {},
         { { kRouting, 5 },
           { kTapeEnabled, 1 }, { kTapePersonality, 0 }, { kTapeSpeed, 2 }, { kTapeDrive, 0.15f }, { kTapeMix, 0.45f },
@@ -164,7 +164,7 @@ void PresetManager::buildFactoryPresets()
     // 11. Haunted Tape Flip
     presets_.push_back({
         "Haunted Tape Flip", "Destroy",
-        "GHOST reverse swells + subtle WARP • 9-bit SP crunch • heavy wobble & Transistor bite",
+        "GHOST reverse swells + subtle WARP | 9-bit SP crunch | heavy wobble & Transistor bite",
         true, {},
         { { kRouting, 4 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 9.0f }, { kSamplerRateHz, 14500.0f },

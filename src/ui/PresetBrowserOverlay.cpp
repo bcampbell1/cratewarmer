@@ -112,7 +112,7 @@ void PresetBrowserOverlay::paintListBoxItem(int row, juce::Graphics& g, int widt
 
     g.setColour(Palette::kPhosphor.withAlpha(0.85f));
     g.setFont(makeRetroFont(9.5f, true));
-    g.drawText("[" + entry.category.toUpperCase() + (entry.isFactory ? "]" : " • USER]"),
+    g.drawText("[" + entry.category.toUpperCase() + (entry.isFactory ? "]" : " | USER]"),
                width - 134, 6, 124, 16, juce::Justification::centredRight, false);
 
     g.setColour(Palette::kIvoryMuted);
