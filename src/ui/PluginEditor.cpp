@@ -287,13 +287,13 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     fxSyncToggle_.setTooltip("switches ghost & warp timing between free milliseconds (40-1000 ms) and daw bpm tempo sync.");
     addAndMakeVisible(fxSyncToggle_);
 
+    addAndMakeVisible(fxFreeMsSlider_);
     configureKnobBehavior(fxFreeMsSlider_, "pad", false, true, true);
     fxFreeMsSlider_.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 58, 13);
     fxFreeMsSlider_.setPopupDisplayEnabled(true, false, this);
     fxFreeMsSlider_.setDoubleClickReturnValue(true, 220.0);
     fxFreeMsSlider_.setTooltip("exact free-mode delay time in milliseconds (40-1000 ms) for ghost reverse swells and proportional warp lfo rate.");
     fxFreeMsAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, params::kFxFreeMs, fxFreeMsSlider_);
-    addAndMakeVisible(fxFreeMsSlider_);
 
     fxDivCombo_.addItem("1/16", 1);
     fxDivCombo_.addItem("1/8", 2);
@@ -347,6 +347,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
 
     // Vertical Console Faders for Input & Output right beside Stereo LED bar
     auto configureVertFader = [&](juce::Slider& s, const char* capStyle, const juce::String& tip) {
+        addAndMakeVisible(s);
         s.setSliderStyle(juce::Slider::LinearVertical);
         s.setTextBoxStyle(juce::Slider::TextBoxBelow, false, 40, 14);
         s.getProperties().set("faderCap", juce::String(capStyle));
@@ -558,6 +559,7 @@ CratewarmerAudioProcessorEditor::MiniKnob& CratewarmerAudioProcessorEditor::make
 {
     auto k = std::make_unique<MiniKnob>();
     k->slider = std::make_unique<juce::Slider>();
+    addAndMakeVisible(*k->slider);
     configureKnobBehavior(*k->slider, knobStyle, bipolar, showTextBox);
     k->slider->setPopupDisplayEnabled(true, false, this);
     if (auto* p = processor_.getAPVTS().getParameter(paramId))
@@ -1076,11 +1078,11 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
 
     g.setColour(ui::Palette::kDarkDivider);
     g.drawVerticalLine(224, 17.0f, 41.0f);
-    g.drawVerticalLine(702, 17.0f, 41.0f);
+    g.drawVerticalLine(694, 17.0f, 41.0f);
 
     g.setColour(juce::Colour(0xff8e9398));
     g.setFont(ui::makeRetroFont(8.0f, true));
-    g.drawText("hq", 798, 21, 18, 16, juce::Justification::centredRight, false);
+    g.drawText("hq", 790, 21, 18, 16, juce::Justification::centredRight, false);
 
     // 2. Pre-chain Pitch / Tune 1U Strip
     ui::drawMpcPanel(g, pitchStripBounds_, 4.0f, !pitchEnabledState_);
@@ -1392,24 +1394,24 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
 void CratewarmerAudioProcessorEditor::resized()
 {
     // 1. 3-Zone Dark Charcoal Top Bar (1120 px)
-    prevPresetBtn_.setBounds(236, 16, 22, 25);
-    presetDisplayBtn_.setBounds(261, 16, 184, 25);
-    nextPresetBtn_.setBounds(448, 16, 22, 25);
+    prevPresetBtn_.setBounds(234, 16, 22, 25);
+    presetDisplayBtn_.setBounds(259, 16, 178, 25);
+    nextPresetBtn_.setBounds(440, 16, 22, 25);
 
-    savePresetBtn_.setBounds(478, 16, 40, 25);
-    dupPresetBtn_.setBounds(521, 16, 34, 25);
-    resetBtn_.setBounds(558, 16, 44, 25);
+    savePresetBtn_.setBounds(470, 16, 40, 25);
+    dupPresetBtn_.setBounds(513, 16, 34, 25);
+    resetBtn_.setBounds(550, 16, 44, 25);
 
-    undoBtn_.setBounds(610, 16, 40, 25);
-    redoBtn_.setBounds(653, 16, 40, 25);
+    undoBtn_.setBounds(602, 16, 40, 25);
+    redoBtn_.setBounds(645, 16, 40, 25);
 
-    slotSwitch_.setBounds(712, 16, 48, 25);
-    copySlotBtn_.setBounds(763, 16, 32, 25);
+    slotSwitch_.setBounds(704, 16, 48, 25);
+    copySlotBtn_.setBounds(755, 16, 32, 25);
 
-    hqSwitch_.setBounds(820, 16, 78, 25);
-    scaleCombo_.setBounds(905, 16, 52, 25);
-    aboutBtn_.setBounds(961, 16, 46, 25);
-    bypassBtn_.setBounds(1013, 16, 87, 25);
+    hqSwitch_.setBounds(812, 16, 76, 25);
+    scaleCombo_.setBounds(894, 16, 62, 25);
+    aboutBtn_.setBounds(960, 16, 46, 25);
+    bypassBtn_.setBounds(1012, 16, 88, 25);
 
     // 2. Pre-chain Pitch / Tune 1U Strip
     pitchStripBounds_ = { 10.0f, 58.0f, static_cast<float>(getWidth() - 20), 58.0f };

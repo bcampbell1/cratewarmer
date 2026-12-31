@@ -2,6 +2,8 @@
 
 Cross-platform audio effect plugin (macOS VST3 / AUv2 / Standalone, Windows VST3 / Standalone, Linux VST3 / LV2 / Standalone) by Crates, built with C++20, JUCE 8, and CMake. Designed for sampler emulation and coloration effects.
 
+![CRATEWARMER plugin interface](docs/images/cratewarmer-ui.png)
+
 - **Formats:** VST3 (macOS / Windows / Linux), AUv2 (macOS), LV2 (Linux), Standalone
 - **macOS Architecture:** Universal Binary (`arm64;x86_64` — native Apple Silicon, Rosetta, and Intel Macs, macOS 13.0+)
 - **Windows / Linux Architecture:** 64-bit (`x64`)
@@ -54,10 +56,12 @@ Download the release `.zip` for your OS from the [Releases](https://github.com/b
 2. Copy the bundles into your system plugin folders:
    - `CRATEWARMER.vst3` → `/Library/Audio/Plug-Ins/VST3/`
    - `CRATEWARMER.component` → `/Library/Audio/Plug-Ins/Components/`
-3. Clear the macOS download quarantine tag (required because builds are ad-hoc signed, not Apple-notarized):
-   ```bash
-   xattr -cr /Library/Audio/Plug-Ins/VST3/CRATEWARMER.vst3 /Library/Audio/Plug-Ins/Components/CRATEWARMER.component
-   ```
+3. Allow the unsigned/ad-hoc signed plugin past macOS Gatekeeper (required because builds are not Apple-notarized) using **either** method:
+   - **Terminal (fastest, clears both bundles at once):**
+     ```bash
+     xattr -cr /Library/Audio/Plug-Ins/VST3/CRATEWARMER.vst3 /Library/Audio/Plug-Ins/Components/CRATEWARMER.component
+     ```
+   - **Without Terminal (System Settings):** If macOS shows *"CRATEWARMER Not Opened"*, click **Done** (not *Move to Trash*), then open **System Settings → Privacy & Security**, scroll to the bottom, and click **Open Anyway**.
    *(Without this step, macOS Gatekeeper may block the plugin or your DAW may silently skip it during scanning.)*
 4. Restart your DAW (in **Ableton Live**, hold **Option** and click **Rescan** under **Settings → Plug-Ins** if it doesn't appear).
 5. Load **Crates → CRATEWARMER** (AUv2 or VST3).
