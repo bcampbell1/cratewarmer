@@ -1,0 +1,27 @@
+# macOS
+.DS_Store
+*.swp
+*~
+
+# Build artifacts
+builds/
+build/
+cmake-build-*/
+CMakeUserPresets.json
+
+# External fetched/downloaded binaries and local tools
+tools/
+external/
+
+# IDE metadata
+.vscode/
+.idea/
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+
+# User reference manuals / private hardware captures (keep read-only locally)
+references/manuals/*.pdf
+references/audio/**/*.wav
+references/audio/**/*.aiff
+references/audio/**/*.flac
