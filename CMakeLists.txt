@@ -34,6 +34,11 @@ add_subdirectory(external/JUCE)
 # ---------------------------------------------------------------------------
 add_library(chonkbox_dsp STATIC
     src/dsp/engine/PassThroughEngine.cpp
+    src/dsp/engine/ChonkboxEngine.cpp
+    src/dsp/modules/sampler/SP1200Engine.cpp
+    src/dsp/modules/sampler/MPC60Engine.cpp
+    src/dsp/modules/sampler/S950Engine.cpp
+    src/dsp/modules/sampler/SamplerModule.cpp
 )
 
 target_include_directories(chonkbox_dsp PUBLIC
@@ -120,6 +125,7 @@ if(CHONKBOX_BUILD_TESTS)
     # Pure DSP unit tests (NO JUCE linkage)
     add_executable(chonkbox_unit_tests
         tests/unit/PassThroughTests.cpp
+        tests/unit/SamplerTests.cpp
     )
     target_link_libraries(chonkbox_unit_tests PRIVATE
         chonkbox_dsp

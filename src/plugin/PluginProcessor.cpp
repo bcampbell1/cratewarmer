@@ -3,6 +3,7 @@
 #include "plugin/ParameterIDs.h"
 #include "ui/PluginEditor.h"
 
+#include <cmath>
 #include <memory>
 
 namespace chonkbox
@@ -10,7 +11,7 @@ namespace chonkbox
 namespace
 {
 constexpr int kMaxSupportedChannels = 2;
-constexpr int kStateSchemaVersion = 1;
+constexpr int kStateSchemaVersion = 2;
 } // namespace
 
 ChonkboxAudioProcessor::ChonkboxAudioProcessor()
@@ -23,6 +24,15 @@ ChonkboxAudioProcessor::ChonkboxAudioProcessor()
     outputGainParam_ = apvts_.getRawParameterValue(params::kOutputGainDb);
     mixParam_ = apvts_.getRawParameterValue(params::kMix);
     bypassParam_ = apvts_.getRawParameterValue(params::kBypass);
+
+    samplerEnabledParam_ = apvts_.getRawParameterValue(params::kSamplerEnabled);
+    samplerModelParam_ = apvts_.getRawParameterValue(params::kSamplerModel);
+    samplerBitDepthParam_ = apvts_.getRawParameterValue(params::kSamplerBitDepth);
+    samplerRateHzParam_ = apvts_.getRawParameterValue(params::kSamplerRateHz);
+    samplerReconParam_ = apvts_.getRawParameterValue(params::kSamplerRecon);
+    samplerAliasParam_ = apvts_.getRawParameterValue(params::kSamplerAlias);
+    samplerQuantModeParam_ = apvts_.getRawParameterValue(params::kSamplerQuantMode);
+    sp1200OutModeParam_ = apvts_.getRawParameterValue(params::kSp1200OutMode);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::createParameterLayout()
@@ -37,6 +47,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
 
     auto percentFormat = [](float value, int) {
         return juce::String(static_cast<int>(std::lround(value * 100.0f))) + " %";
+    };
+
+    auto bitFormat = [](float value, int) {
+        return juce::String(value, 1) + " bit";
+    };
+
+    auto khzFormat = [](float value, int) {
+        return juce::String(value / 1000.0f, 2) + " kHz";
     };
 
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
@@ -64,6 +82,59 @@ juce::AudioProcessorValueTreeState::ParameterLayout ChonkboxAudioProcessor::crea
         juce::ParameterID{ params::kBypass, 1 },
         "Bypass",
         false));
+
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID{ params::kSamplerEnabled, 1 },
+        "Sampler On",
+        true));
+
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kSamplerModel, 1 },
+        "Sampler Model",
+        juce::StringArray{ "SP-1200", "MPC60", "S950" },
+        0));
+
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kSamplerBitDepth, 1 },
+        "Bit Depth",
+        juce::NormalisableRange<float>{ 4.0f, 24.0f, 0.1f },
+        12.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(bitFormat)));
+
+    juce::NormalisableRange<float> rateRange{ 7500.0f, 48000.0f, 10.0f };
+    rateRange.setSkewForCentre(26040.0f);
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kSamplerRateHz, 1 },
+        "Sample Rate",
+        rateRange,
+        26040.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(khzFormat)));
+
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kSamplerRecon, 1 },
+        "Recon Filter",
+        juce::NormalisableRange<float>{ 0.0f, 1.0f, 0.001f },
+        0.65f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
+
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kSamplerAlias, 1 },
+        "Aliasing",
+        juce::NormalisableRange<float>{ 0.0f, 1.0f, 0.001f },
+        0.50f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(percentFormat)));
+
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kSamplerQuantMode, 1 },
+        "Quantization",
+        juce::StringArray{ "Classic", "Mid-Rise", "Dithered", "Hard Clip" },
+        0));
+
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kSp1200OutMode, 1 },
+        "SP-1200 Output",
+        juce::StringArray{ "Out 1-2 (SSM2044)", "Out 3-6 (Static)", "Out 7-8 (Raw)" },
+        0));
 
     return { layout.begin(), layout.end() };
 }
@@ -95,11 +166,27 @@ bool ChonkboxAudioProcessor::isBusesLayoutSupported(const BusesLayout& layouts) 
 
 void ChonkboxAudioProcessor::syncEngineParams() noexcept
 {
-    dsp::PassThroughEngine::Params p;
+    dsp::ChonkboxEngine::Params p;
     p.inputGainDb = inputGainParam_ != nullptr ? inputGainParam_->load(std::memory_order_relaxed) : 0.0f;
     p.outputGainDb = outputGainParam_ != nullptr ? outputGainParam_->load(std::memory_order_relaxed) : 0.0f;
     p.mix = mixParam_ != nullptr ? mixParam_->load(std::memory_order_relaxed) : 1.0f;
     p.bypassed = bypassParam_ != nullptr && bypassParam_->load(std::memory_order_relaxed) >= 0.5f;
+
+    p.sampler.enabled = samplerEnabledParam_ == nullptr || samplerEnabledParam_->load(std::memory_order_relaxed) >= 0.5f;
+    const int modelIdx = samplerModelParam_ != nullptr ? static_cast<int>(std::lround(samplerModelParam_->load(std::memory_order_relaxed))) : 0;
+    p.sampler.model = static_cast<dsp::SamplerModel>(juce::jlimit(0, 2, modelIdx));
+
+    p.sampler.engine.bitDepth = samplerBitDepthParam_ != nullptr ? samplerBitDepthParam_->load(std::memory_order_relaxed) : 12.0f;
+    p.sampler.engine.sampleRateHz = samplerRateHzParam_ != nullptr ? samplerRateHzParam_->load(std::memory_order_relaxed) : 26040.0f;
+    p.sampler.engine.recon = samplerReconParam_ != nullptr ? samplerReconParam_->load(std::memory_order_relaxed) : 0.65f;
+    p.sampler.engine.alias = samplerAliasParam_ != nullptr ? samplerAliasParam_->load(std::memory_order_relaxed) : 0.50f;
+
+    const int quantIdx = samplerQuantModeParam_ != nullptr ? static_cast<int>(std::lround(samplerQuantModeParam_->load(std::memory_order_relaxed))) : 0;
+    p.sampler.engine.quantMode = static_cast<dsp::QuantizationMode>(juce::jlimit(0, 3, quantIdx));
+
+    const int spOutIdx = sp1200OutModeParam_ != nullptr ? static_cast<int>(std::lround(sp1200OutModeParam_->load(std::memory_order_relaxed))) : 0;
+    p.sampler.engine.spOutMode = static_cast<dsp::Sp1200OutputMode>(juce::jlimit(0, 2, spOutIdx));
+
     engine_.setParams(p);
 }
 

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "dsp/engine/PassThroughEngine.h"
+#include "dsp/engine/ChonkboxEngine.h"
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
@@ -62,7 +62,16 @@ private:
     std::atomic<float>* mixParam_ = nullptr;
     std::atomic<float>* bypassParam_ = nullptr;
 
-    dsp::PassThroughEngine engine_;
+    std::atomic<float>* samplerEnabledParam_ = nullptr;
+    std::atomic<float>* samplerModelParam_ = nullptr;
+    std::atomic<float>* samplerBitDepthParam_ = nullptr;
+    std::atomic<float>* samplerRateHzParam_ = nullptr;
+    std::atomic<float>* samplerReconParam_ = nullptr;
+    std::atomic<float>* samplerAliasParam_ = nullptr;
+    std::atomic<float>* samplerQuantModeParam_ = nullptr;
+    std::atomic<float>* sp1200OutModeParam_ = nullptr;
+
+    dsp::ChonkboxEngine engine_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChonkboxAudioProcessor)
 };
