@@ -77,8 +77,10 @@ private:
     std::atomic<float>* macroTextureParam_ = nullptr;
     std::atomic<float>* macroWarmthParam_ = nullptr;
     std::atomic<float>* macroCrunchParam_ = nullptr;
-    std::atomic<float>* macroFxAmountParam_ = nullptr;
-    std::atomic<float>* macroFxModeParam_ = nullptr;
+    std::atomic<float>* macroGhostParam_ = nullptr;
+    std::atomic<float>* macroRingParam_ = nullptr;
+    std::atomic<float>* macroWarpParam_ = nullptr;
+    std::atomic<float>* macroSubParam_ = nullptr;
     std::atomic<float>* macroWeightParam_ = nullptr;
     std::atomic<float>* macroToneParam_ = nullptr;
 

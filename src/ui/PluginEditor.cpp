@@ -107,40 +107,46 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     bypassBtn_.setTooltip("Smoothly bypasses all processing for dry/wet comparison.");
 
     // Upper independent always-active post-chain global strip
-    const std::array<const char*, 7> topIds{
-        params::kMacroTexture, params::kMacroWarmth, params::kMacroCrunch,
-        params::kMacroFxAmount, params::kMacroWeight, params::kMacroTone, params::kMix
+    // [0] Hero TEXTURE, [1..5] Core row, [6..9] Simultaneous zero-latency FX row
+    const std::array<const char*, 10> topIds{
+        params::kMacroTexture,
+        params::kMacroWarmth, params::kMacroCrunch, params::kMacroWeight, params::kMacroTone, params::kMix,
+        params::kMacroGhost, params::kMacroRing, params::kMacroWarp, params::kMacroSub
     };
-    const std::array<const char*, 7> topNames{
-        "TEXTURE", "WARMTH", "CRUNCH", "FX", "WEIGHT", "TONE", "MIX"
+    const std::array<const char*, 10> topNames{
+        "TEXTURE",
+        "WARMTH", "CRUNCH", "WEIGHT", "TONE", "MIX",
+        "GHOST", "RING", "WARP", "SUB"
     };
-    const std::array<const char*, 7> topTips{
+    const std::array<const char*, 10> topTips{
         "Post-chain tilt from smooth analog WARM (left) to crisp GRIT (right). Active even with all modules OFF.",
         "Adds even-harmonic bloom and gentle high-frequency softening after the module chain.",
         "Adds tight harmonic bite and subtle bit reduction after the module chain.",
-        "Controls the creative post-chain FX blend (GHOST / RING / WARP / SUB). Always zero-latency.",
         "Boosts punchy low-end body around 68 Hz after the module chain.",
         "Smooth tilt EQ from dark and mellow (left) to open and bright (right).",
-        "Global dry/wet blend between the unprocessed input and the processed signal."
+        "Global dry/wet blend between the unprocessed input and the processed signal.",
+        "GHOST: Blends crossfaded micro-reverse swells underneath the live chop (zero-latency, stackable).",
+        "RING: Warm sine ring-modulator from slow dusty AM throb to hollow bells and sci-fi overtones (stackable).",
+        "WARP: Liquid 4-stage allpass phase smear into a smooth sinusoidal wavefolder (stackable).",
+        "SUB: Continuous -1 octave dark vinyl sub-ghost layered underneath the dry beat (stackable)."
     };
-    for (size_t i = 0; i < 7; ++i)
+    for (size_t i = 0; i < 10; ++i)
     {
         topSliders_[i] = std::make_unique<juce::Slider>();
         configureKnobBehavior(*topSliders_[i], false);
         topSliders_[i]->setPopupDisplayEnabled(true, false, this);
         topSliders_[i]->setTooltip(topTips[i]);
-        topSliders_[i]->setDoubleClickReturnValue(true, (i == 0 || i == 5) ? 0.5 : (i == 6 ? 1.0 : 0.0));
+        const double defVal = (i == 0 || i == 4) ? 0.5 : (i == 5 ? 1.0 : 0.0);
+        topSliders_[i]->setDoubleClickReturnValue(true, defVal);
         topLabels_[i] = std::make_unique<juce::Label>(juce::String(), topNames[i]);
         topLabels_[i]->setJustificationType(juce::Justification::centred);
-        topLabels_[i]->setColour(juce::Label::textColourId, i == 0 ? ui::Palette::kPhosphorBright : ui::Palette::kIvory);
-        topLabels_[i]->setFont(ui::makeRetroFont(i == 0 ? 10.5f : 9.2f, true));
+        topLabels_[i]->setColour(juce::Label::textColourId,
+                                 (i == 0 || i >= 6) ? ui::Palette::kPhosphorBright : ui::Palette::kIvory);
+        topLabels_[i]->setFont(ui::makeRetroFont(i == 0 ? 10.5f : 8.8f, true));
         topAtts_[i] = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment>(apvts, topIds[i], *topSliders_[i]);
         addAndMakeVisible(*topSliders_[i]);
-        if (i != 3)
-            addAndMakeVisible(*topLabels_[i]);
+        addAndMakeVisible(*topLabels_[i]);
     }
-    fxModeCombo_ = makeCombo(params::kMacroFxMode, { "GHOST", "RING", "WARP", "SUB" });
-    fxModeCombo_.box->setTooltip("Selects the zero-latency post-chain FX mode: GHOST (reverse swells), RING (ring-mod), WARP (allpass/wavefold), or SUB (-1 oct).");
 
     // Dual analog VU meters + I/O + peak LED bar
     vuL_.setTooltip("Left channel output VU meter (-20 to +3 dB).");
@@ -308,7 +314,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
             "CRATEWARMER — Quick Tips",
             "• Click the preset display to browse categories & search.\n"
             "• Upper strip controls are ALWAYS ACTIVE post-chain FX (even if all 6 modules are OFF).\n"
-            "• FX selector (GHOST/RING/WARP/SUB) is zero-latency & grid-locked for sample chopping.\n"
+            "• GHOST, RING, WARP, and SUB are independent zero-latency FX — blend any or all together!\n"
             "• Click blocks in the bottom ROUTING bar to toggle modules ON/OFF.\n"
             "• Drag nodes directly on the TONE CRT graph to sculpt LOW/MID/HIGH.\n"
             "• Double-click any knob to reset it; Shift-drag for fine tuning.");
@@ -479,20 +485,6 @@ void CratewarmerAudioProcessorEditor::timerCallback()
 
     routingFlow_.setState(static_cast<int>(std::lround(apvts.getRawParameterValue(params::kRouting)->load())),
                           moduleEnabledState_);
-
-    // Keep the FX knob tooltip synced to the selected creative FX mode.
-    const int fxMode = juce::jlimit(0, 3, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kMacroFxMode)->load())));
-    if (fxMode != lastFxModeTooltip_)
-    {
-        lastFxModeTooltip_ = fxMode;
-        static const char* kFxTips[4] = {
-            "GHOST: Blends crossfaded reverse swells underneath the live chop (zero-latency, grid-locked).",
-            "RING: Warm sine ring-modulator from slow dusty AM throb to hollow bells and sci-fi overtones.",
-            "WARP: Liquid 4-stage allpass phase smear into a smooth sinusoidal wavefolder.",
-            "SUB: Continuous -1 octave dark vinyl sub-ghost layered underneath the dry beat."
-        };
-        topSliders_[3]->setTooltip(kFxTips[fxMode]);
-    }
 }
 
 void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
@@ -520,6 +512,28 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
     g.drawText("GRIT", texBounds.getRight() - 24, texBounds.getBottom() - 20, 40, 12, juce::Justification::centred, false);
     g.setColour(ui::Palette::kPhosphor);
     g.drawText("VINTAGE", texBounds.getCentreX() - 28, texBounds.getY() - 11, 56, 11, juce::Justification::centred, false);
+
+    // Subtle divider between hero TEXTURE and the 2-row global/FX deck
+    g.setColour(ui::Palette::kPanelBevelDark.withAlpha(0.85f));
+    g.drawVerticalLine(149, upperStripBounds_.getY() + 10.0f, upperStripBounds_.getBottom() - 10.0f);
+
+    // Dedicated recessed sub-bay for the 4 stackable zero-latency FX controls
+    g.setColour(ui::Palette::kPanelRecessed.withAlpha(0.82f));
+    g.fillRoundedRectangle(fxDeckBounds_, 4.0f);
+    g.setColour(ui::Palette::kPhosphorDim.withAlpha(0.55f));
+    g.drawRoundedRectangle(fxDeckBounds_.reduced(0.5f), 4.0f, 1.0f);
+    g.setColour(ui::Palette::kPhosphor);
+    g.setFont(ui::makeRetroFont(9.5f, true));
+    g.drawText("FX",
+               static_cast<int>(fxDeckBounds_.getX() + 8.0f),
+               static_cast<int>(fxDeckBounds_.getY()),
+               28,
+               static_cast<int>(fxDeckBounds_.getHeight()),
+               juce::Justification::centred, false);
+    g.setColour(ui::Palette::kPhosphorDim.withAlpha(0.35f));
+    g.drawVerticalLine(static_cast<int>(fxDeckBounds_.getX() + 38.0f),
+                       fxDeckBounds_.getY() + 8.0f,
+                       fxDeckBounds_.getBottom() - 8.0f);
 
     // 6 Module bays (gracefully dimmed when OFF!)
     const char* titles[6] = { "TAPE", "SAMPLER", "SATURATION", "TONE", "DYNAMICS", "MOVEMENT" };
@@ -566,20 +580,28 @@ void CratewarmerAudioProcessorEditor::resized()
     // Unified upper post-chain global + metering strip
     upperStripBounds_ = { 10.0f, 58.0f, static_cast<float>(getWidth() - 20), 146.0f };
 
-    topSliders_[0]->setBounds(40, 77, 102, 102);
-    topLabels_[0]->setBounds(40, 180, 102, 14);
+    topSliders_[0]->setBounds(34, 78, 98, 98);
+    topLabels_[0]->setBounds(34, 179, 98, 14);
 
-    const int mStartX = 166;
-    const int mW = 74;
-    const int mGap = 11;
-    for (size_t i = 1; i < 7; ++i)
+    // Top row: 5 core post-chain controls (WARMTH, CRUNCH, WEIGHT, TONE, MIX)
+    const int coreStartX = 160;
+    const int coreStep = 104;
+    for (size_t i = 0; i < 5; ++i)
     {
-        const int x = mStartX + static_cast<int>(i - 1) * (mW + mGap);
-        topSliders_[i]->setBounds(x, 86, mW, 76);
-        if (i == 3)
-            fxModeCombo_.box->setBounds(x - 1, 165, mW + 2, 20);
-        else
-            topLabels_[i]->setBounds(x, 166, mW, 14);
+        const int cx = coreStartX + static_cast<int>(i) * coreStep + 48;
+        topSliders_[i + 1]->setBounds(cx - 30, 64, 60, 50);
+        topLabels_[i + 1]->setBounds(cx - 36, 114, 72, 12);
+    }
+
+    // Bottom row: dedicated FX sub-bay with 4 stackable knobs (GHOST, RING, WARP, SUB)
+    fxDeckBounds_ = { 156.0f, 131.0f, 520.0f, 67.0f };
+    const int fxStartX = 202;
+    const int fxStep = 117;
+    for (size_t i = 0; i < 4; ++i)
+    {
+        const int cx = fxStartX + static_cast<int>(i) * fxStep + 56;
+        topSliders_[i + 6]->setBounds(cx - 30, 134, 60, 48);
+        topLabels_[i + 6]->setBounds(cx - 36, 182, 72, 12);
     }
 
     // Metering deck (right side of upper strip)

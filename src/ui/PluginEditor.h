@@ -79,11 +79,11 @@ private:
     juce::ToggleButton bypassBtn_{ "BYPASS" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt_;
 
-    // Upper independent post-chain global strip (Texture, Warmth, Crunch, FX, Weight, Tone, Mix)
-    std::array<std::unique_ptr<juce::Slider>, 7> topSliders_;
-    std::array<std::unique_ptr<juce::Label>, 7> topLabels_;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 7> topAtts_;
-    ComboItem fxModeCombo_;
+    // Upper independent post-chain global strip:
+    // [0] Texture, [1..5] Warmth, Crunch, Weight, Tone, Mix, [6..9] Ghost, Ring, Warp, Sub
+    std::array<std::unique_ptr<juce::Slider>, 10> topSliders_;
+    std::array<std::unique_ptr<juce::Label>, 10> topLabels_;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 10> topAtts_;
 
     ui::VuMeterComponent vuL_{ "L" };
     ui::VuMeterComponent vuR_{ "R" };
@@ -127,10 +127,10 @@ private:
 
     // Hover helper text window (parented inside the editor for clean DAW compatibility)
     juce::TooltipWindow tooltipWindow_{ this, 380 };
-    int lastFxModeTooltip_ = -1;
 
     // Cached panel geometry
     juce::Rectangle<float> upperStripBounds_;
+    juce::Rectangle<float> fxDeckBounds_;
     std::array<juce::Rectangle<float>, 6> moduleBounds_{};
     juce::Rectangle<float> bottomBarBounds_;
 

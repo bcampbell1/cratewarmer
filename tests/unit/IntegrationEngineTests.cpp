@@ -125,14 +125,27 @@ TEST_CASE("Global post-chain controls work even when all 6 modules are OFF", "[d
 
     const auto cleanLong = renderEngine(base, 12000);
     std::array<std::vector<float>, 4> modeOuts;
-    size_t mIdx = 0;
-    for (PostFxMode mode : { PostFxMode::Ghost, PostFxMode::Ring, PostFxMode::Warp, PostFxMode::Sub })
-    {
+
+    auto makeFx = [&](float ghost, float ring, float warp, float sub) {
         CratewarmerEngine::Params fxP = base;
         fxP.macros.crunch = 0.25f;
-        fxP.macros.fxMode = mode;
-        fxP.macros.fxAmount = 0.65f;
-        modeOuts[mIdx] = renderEngine(fxP, 12000);
+        fxP.macros.ghost = ghost;
+        fxP.macros.ring = ring;
+        fxP.macros.warp = warp;
+        fxP.macros.sub = sub;
+        return fxP;
+    };
+
+    const std::array<CratewarmerEngine::Params, 4> fxConfigs{
+        makeFx(0.65f, 0.0f, 0.0f, 0.0f),
+        makeFx(0.0f, 0.65f, 0.0f, 0.0f),
+        makeFx(0.0f, 0.0f, 0.65f, 0.0f),
+        makeFx(0.0f, 0.0f, 0.0f, 0.65f)
+    };
+
+    for (size_t mIdx = 0; mIdx < 4; ++mIdx)
+    {
+        modeOuts[mIdx] = renderEngine(fxConfigs[mIdx], 12000);
 
         REQUIRE(rmsDiff(cleanLong, modeOuts[mIdx]) > 0.01);
         for (float s : modeOuts[mIdx])
@@ -140,21 +153,21 @@ TEST_CASE("Global post-chain controls work even when all 6 modules are OFF", "[d
             REQUIRE(std::isfinite(s));
             REQUIRE(std::abs(s) < 1.5f);
         }
-        ++mIdx;
     }
     REQUIRE(rmsDiff(modeOuts[0], modeOuts[1]) > 0.02);
     REQUIRE(rmsDiff(modeOuts[1], modeOuts[2]) > 0.02);
     REQUIRE(rmsDiff(modeOuts[2], modeOuts[3]) > 0.02);
 
-    // Verify all 4 creative FX modes keep mono center image tight (no stereo widening).
-    for (PostFxMode mode : { PostFxMode::Ghost, PostFxMode::Ring, PostFxMode::Warp, PostFxMode::Sub })
+    // Verify all 4 creative FX can be stacked simultaneously and stay finite, bounded, and mono-tight.
     {
         CratewarmerEngine engine;
         engine.prepare(48000.0, 2048, 2);
-        CratewarmerEngine::Params fxP = base;
-        fxP.macros.fxMode = mode;
-        fxP.macros.fxAmount = 0.70f;
-        engine.setParams(fxP);
+        CratewarmerEngine::Params stacked = base;
+        stacked.macros.ghost = 0.65f;
+        stacked.macros.ring = 0.55f;
+        stacked.macros.warp = 0.60f;
+        stacked.macros.sub = 0.70f;
+        engine.setParams(stacked);
         engine.reset();
 
         std::vector<float> l(4096), r(4096);
@@ -164,7 +177,13 @@ TEST_CASE("Global post-chain controls work even when all 6 modules are OFF", "[d
         engine.process(ptrs, 2, static_cast<int>(l.size()));
 
         for (size_t i = 0; i < l.size(); ++i)
+        {
+            REQUIRE(std::isfinite(l[i]));
+            REQUIRE(std::abs(l[i]) < 1.5f);
             REQUIRE(std::abs(l[i] - r[i]) < 1.0e-5f);
+        }
+        REQUIRE(rmsDiff(l, modeOuts[0]) > 0.02);
+        REQUIRE(rmsDiff(l, modeOuts[3]) > 0.02);
     }
 }
 

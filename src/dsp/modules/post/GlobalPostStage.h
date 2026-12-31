@@ -10,23 +10,17 @@
 
 namespace cratewarmer::dsp
 {
-enum class PostFxMode
-{
-    Ghost = 0, // Crossfaded micro-reverse swells blended under live audio
-    Ring = 1,  // Warm sine ring-modulator / dusty bell & AM tremor
-    Warp = 2,  // Liquid 4-stage allpass disperser + smooth wavefolder
-    Sub = 3    // Continuous -1 octave dual-grain sub-ghost
-};
-
 struct GlobalPostParams
 {
-    float texture = 0.50f;               // 0 = Warm, 0.5 = Neutral, 1 = Grit
-    float warmth = 0.0f;                 // 0 .. 1 (0 = off/neutral)
-    float crunch = 0.0f;                 // 0 .. 1 (0 = off/neutral)
-    float fxAmount = 0.0f;               // 0 .. 1 (0 = off/neutral; zero-latency!)
-    PostFxMode fxMode = PostFxMode::Ghost;
-    float weight = 0.0f;                 // 0 .. 1 (0 = off/neutral)
-    float tone = 0.50f;                  // 0.5 = flat, <0.5 dark, >0.5 bright
+    float texture = 0.50f; // 0 = Warm, 0.5 = Neutral, 1 = Grit
+    float warmth = 0.0f;   // 0 .. 1 (0 = off/neutral)
+    float crunch = 0.0f;   // 0 .. 1 (0 = off/neutral)
+    float ghost = 0.0f;    // 0 .. 1 (crossfaded micro-reverse swells, zero-latency)
+    float ring = 0.0f;     // 0 .. 1 (warm sine ring-mod / AM throb to hollow bells)
+    float warp = 0.0f;     // 0 .. 1 (4-stage liquid allpass disperser + wavefolder)
+    float sub = 0.0f;      // 0 .. 1 (continuous -1 octave dark vinyl sub-ghost)
+    float weight = 0.0f;   // 0 .. 1 (0 = off/neutral)
+    float tone = 0.50f;    // 0.5 = flat, <0.5 dark, >0.5 bright
     uint32_t seed = 1987;
 };
 
@@ -34,8 +28,9 @@ struct GlobalPostParams
  * Independent, always-active post-chain global coloration & creative sample-flip FX.
  * Works even when all 6 main module bays are turned OFF.
  *
- * All 4 creative FX modes (GHOST, RING, WARP, SUB) are strictly zero-latency /
- * grid-locked and click-free so chopped samples never drift off-beat.
+ * All 4 creative FX (GHOST, RING, WARP, SUB) are independently controllable,
+ * simultaneously stackable, strictly zero-latency / grid-locked, and click-free
+ * so chopped samples never drift off-beat.
  */
 class GlobalPostStage
 {
@@ -62,8 +57,11 @@ private:
     std::array<BiquadFilter, kMaxChannels> tiltLow_{};
     std::array<BiquadFilter, kMaxChannels> tiltHigh_{};
     std::array<TptOnePole, kMaxChannels> warmSoftLP_{};
-    std::array<TptOnePole, kMaxChannels> fxSoftLP_{};
+    std::array<TptOnePole, kMaxChannels> ghostLP_{};
     std::array<TptOnePole, kMaxChannels> ghostHP_{};
+    std::array<TptOnePole, kMaxChannels> ringLP_{};
+    std::array<TptOnePole, kMaxChannels> warpLP_{};
+    std::array<TptOnePole, kMaxChannels> subLP_{};
     std::array<DcBlocker, kMaxChannels> dcBlockers_{};
 
     // GHOST: dual Hann-windowed reverse circular buffer (~220 ms grain window)
@@ -97,7 +95,10 @@ private:
     ParameterSmoother texSmooth_{};
     ParameterSmoother warmSmooth_{};
     ParameterSmoother crunchSmooth_{};
-    ParameterSmoother fxSmooth_{};
+    ParameterSmoother ghostSmooth_{};
+    ParameterSmoother ringSmooth_{};
+    ParameterSmoother warpSmooth_{};
+    ParameterSmoother subSmooth_{};
     ParameterSmoother weightSmooth_{};
     ParameterSmoother toneSmooth_{};
     int filterCounter_ = 0;

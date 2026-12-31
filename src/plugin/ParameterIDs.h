@@ -13,8 +13,10 @@ inline constexpr const char* kRouting = "routing";
 inline constexpr const char* kMacroTexture = "macro_texture";
 inline constexpr const char* kMacroWarmth = "macro_warmth";
 inline constexpr const char* kMacroCrunch = "macro_crunch";
-inline constexpr const char* kMacroFxAmount = "macro_fx_amount";
-inline constexpr const char* kMacroFxMode = "macro_fx_mode";
+inline constexpr const char* kMacroGhost = "macro_ghost";
+inline constexpr const char* kMacroRing = "macro_ring";
+inline constexpr const char* kMacroWarp = "macro_warp";
+inline constexpr const char* kMacroSub = "macro_sub";
 inline constexpr const char* kMacroWeight = "macro_weight";
 inline constexpr const char* kMacroTone = "macro_tone";
 

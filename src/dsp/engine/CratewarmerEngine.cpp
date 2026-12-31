@@ -114,8 +114,10 @@ void CratewarmerEngine::setParams(const Params& params) noexcept
     post.texture = params.macros.texture;
     post.warmth = params.macros.warmth;
     post.crunch = params.macros.crunch;
-    post.fxAmount = params.macros.fxAmount;
-    post.fxMode = params.macros.fxMode;
+    post.ghost = params.macros.ghost;
+    post.ring = params.macros.ring;
+    post.warp = params.macros.warp;
+    post.sub = params.macros.sub;
     post.weight = params.macros.weight;
     post.tone = params.macros.tone;
     post.seed = params.movement.seed;
