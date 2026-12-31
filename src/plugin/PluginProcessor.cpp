@@ -11,7 +11,7 @@ namespace cratewarmer
 namespace
 {
 constexpr int kMaxSupportedChannels = 2;
-constexpr int kStateSchemaVersion = 9;
+constexpr int kStateSchemaVersion = 10;
 constexpr const char* kCustomOrderProp = "customRoutingOrder";
 
 juce::String encodeOrder(const std::array<int, 6>& order)
@@ -55,6 +55,7 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     routingParam_ = apvts_.getRawParameterValue(params::kRouting);
     autoGainParam_ = apvts_.getRawParameterValue(params::kAutoGain);
     softClipParam_ = apvts_.getRawParameterValue(params::kSoftClip);
+    stereoModeParam_ = apvts_.getRawParameterValue(params::kStereoMode);
 
     macroTextureParam_ = apvts_.getRawParameterValue(params::kMacroTexture);
     macroWarmthParam_ = apvts_.getRawParameterValue(params::kMacroWarmth);
@@ -83,6 +84,7 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     samplerRateHzParam_ = apvts_.getRawParameterValue(params::kSamplerRateHz);
     samplerReconParam_ = apvts_.getRawParameterValue(params::kSamplerRecon);
     samplerAliasParam_ = apvts_.getRawParameterValue(params::kSamplerAlias);
+    samplerResampleParam_ = apvts_.getRawParameterValue(params::kSamplerResample);
     samplerQuantModeParam_ = apvts_.getRawParameterValue(params::kSamplerQuantMode);
     sp1200OutModeParam_ = apvts_.getRawParameterValue(params::kSp1200OutMode);
 
@@ -116,6 +118,7 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     movFlutterParam_ = apvts_.getRawParameterValue(params::kMovFlutter);
     movDriftParam_ = apvts_.getRawParameterValue(params::kMovDrift);
     movNoiseParam_ = apvts_.getRawParameterValue(params::kMovNoise);
+    movNoiseFlavorParam_ = apvts_.getRawParameterValue(params::kMovNoiseFlavor);
     movClockInstabParam_ = apvts_.getRawParameterValue(params::kMovClockInstab);
     movWidthParam_ = apvts_.getRawParameterValue(params::kMovWidth);
     movSeedParam_ = apvts_.getRawParameterValue(params::kMovSeed);
@@ -130,16 +133,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
 
     auto dbFormat = [](float value, int) {
         if (value <= dsp::kMinGainDb + 0.01f)
-            return juce::String("-inf dB");
-        return juce::String(value, 1) + " dB";
+            return juce::String("-inf db");
+        return juce::String(value, 1) + " db";
     };
-    auto eqDbFormat = [](float value, int) { return juce::String(value, 1) + " dB"; };
+    auto eqDbFormat = [](float value, int) { return juce::String(value, 1) + " db"; };
     auto percentFormat = [](float value, int) { return juce::String(static_cast<int>(std::lround(value * 100.0f))) + " %"; };
     auto bitFormat = [](float value, int) { return juce::String(value, 1) + " bit"; };
-    auto khzFormat = [](float value, int) { return juce::String(value / 1000.0f, 2) + " kHz"; };
+    auto khzFormat = [](float value, int) { return juce::String(value / 1000.0f, 2) + " khz"; };
     auto hzFormat = [](float value, int) {
-        return value >= 1000.0f ? (juce::String(value / 1000.0f, 1) + " kHz")
-                                : (juce::String(static_cast<int>(std::lround(value))) + " Hz");
+        return value >= 1000.0f ? (juce::String(value / 1000.0f, 1) + " khz")
+                                : (juce::String(static_cast<int>(std::lround(value))) + " hz");
     };
     auto msFormat = [](float value, int) { return juce::String(value, 1) + " ms"; };
 
@@ -175,6 +178,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
         0));
     layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kAutoGain, 1 }, "Auto Gain", true));
     layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kSoftClip, 1 }, "Soft Clip", true));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kStereoMode, 1 }, "Stereo Mode",
+        juce::StringArray{ "Stereo", "Bass Mono", "Mono" }, 0));
 
     // Global Post-Chain Controls (independent of module power switches; clean/neutral by default!)
     layout.push_back(pctParam(params::kMacroTexture, "Texture", 0.50f));
@@ -219,6 +225,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(khzFormat)));
     layout.push_back(pctParam(params::kSamplerRecon, "Recon Filter", 0.65f));
     layout.push_back(pctParam(params::kSamplerAlias, "Aliasing", 0.50f));
+    layout.push_back(pctParam(params::kSamplerResample, "Resample", 0.0f));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kSamplerQuantMode, 1 }, "Quantization",
         juce::StringArray{ "Classic", "Mid-Rise", "Dithered", "Hard Clip" }, 0));
@@ -289,6 +296,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
     layout.push_back(pctParam(params::kMovFlutter, "Flutter", 0.0f));
     layout.push_back(pctParam(params::kMovDrift, "Drift", 0.0f));
     layout.push_back(pctParam(params::kMovNoise, "Noise", 0.0f));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kMovNoiseFlavor, 1 }, "Noise Flavor",
+        juce::StringArray{ "Tape Hiss", "Vinyl Crackle", "Crate Dust", "Amp Hum" }, 0));
     layout.push_back(pctParam(params::kMovClockInstab, "Clock Instability", 0.0f));
     layout.push_back(pctParam(params::kMovWidth, "Stereo Width", 0.50f));
     layout.push_back(std::make_unique<juce::AudioParameterInt>(
@@ -338,6 +348,8 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
         p.customOrder[i] = customOrder_[i].load(std::memory_order_relaxed);
     p.autoGain = loadParam(autoGainParam_, 1.0f) >= 0.5f;
     p.softClip = loadParam(softClipParam_, 1.0f) >= 0.5f;
+    p.stereoMode = static_cast<dsp::StereoMode>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(stereoModeParam_, 0.0f)))));
 
     p.macros.texture = loadParam(macroTextureParam_, 0.50f);
     p.macros.warmth = loadParam(macroWarmthParam_, 0.0f);
@@ -369,6 +381,7 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
     p.sampler.engine.sampleRateHz = loadParam(samplerRateHzParam_, 26040.0f);
     p.sampler.engine.recon = loadParam(samplerReconParam_, 0.65f);
     p.sampler.engine.alias = loadParam(samplerAliasParam_, 0.50f);
+    p.sampler.engine.resample = loadParam(samplerResampleParam_, 0.0f);
     p.sampler.engine.quantMode = static_cast<dsp::QuantizationMode>(
         juce::jlimit(0, 3, static_cast<int>(std::lround(loadParam(samplerQuantModeParam_, 0.0f)))));
     p.sampler.engine.spOutMode = static_cast<dsp::Sp1200OutputMode>(
@@ -406,6 +419,8 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
     p.movement.flutter = loadParam(movFlutterParam_, 0.0f);
     p.movement.drift = loadParam(movDriftParam_, 0.0f);
     p.movement.noise = loadParam(movNoiseParam_, 0.0f);
+    p.movement.noiseFlavor = static_cast<dsp::NoiseFlavor>(
+        juce::jlimit(0, 3, static_cast<int>(std::lround(loadParam(movNoiseFlavorParam_, 0.0f)))));
     p.movement.clockInstability = loadParam(movClockInstabParam_, 0.0f);
     p.movement.width = loadParam(movWidthParam_, 0.50f);
     p.movement.seed = static_cast<uint32_t>(juce::jlimit(1, 9999, static_cast<int>(std::lround(loadParam(movSeedParam_, 1987.0f)))));

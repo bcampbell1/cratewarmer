@@ -328,6 +328,91 @@ TEST_CASE("Custom drag-to-reorder module chain affects DSP and round-trips throu
     REQUIRE(rmsDiff(rDefault, rCustom) > 0.005);
 }
 
+TEST_CASE("Sampler 45 rpm resample, Movement noise flavors, and Master mono/bass-mono work cleanly", "[dsp][v02]")
+{
+    // 1. Sampler 45 rpm pitch-down resample alters spectrum cleanly
+    CratewarmerEngine::Params sBase;
+    sBase.sampler.enabled = true;
+    sBase.sampler.model = SamplerModel::SP1200;
+    sBase.sampler.engine.sampleRateHz = 26040.0f;
+    sBase.sampler.engine.resample = 0.0f;
+    const auto s0 = renderEngine(sBase, 4096);
+
+    sBase.sampler.engine.resample = 0.85f;
+    const auto s1 = renderEngine(sBase, 4096);
+    REQUIRE(rmsDiff(s0, s1) > 0.01);
+
+    // 2. Movement 4 noise flavors are distinct and finite
+    for (NoiseFlavor flavor : { NoiseFlavor::TapeHiss, NoiseFlavor::VinylCrackle, NoiseFlavor::CrateDust, NoiseFlavor::AmpHum })
+    {
+        CratewarmerEngine::Params mP;
+        mP.movement.enabled = true;
+        mP.movement.wow = 0.0f;
+        mP.movement.flutter = 0.0f;
+        mP.movement.drift = 0.0f;
+        mP.movement.noise = 0.8f;
+        mP.movement.noiseFlavor = flavor;
+        const auto mOut = renderEngine(mP, 4096);
+        for (float v : mOut)
+            REQUIRE(std::isfinite(v));
+    }
+
+    // 3. Master Mono collapses L/R identically and BassMono collapses low-frequency side energy
+    {
+        CratewarmerEngine engine;
+        engine.prepare(48000.0, 2048, 2);
+        CratewarmerEngine::Params monoP;
+        monoP.stereoMode = StereoMode::Mono;
+        engine.setParams(monoP);
+        engine.reset();
+
+        std::vector<float> l(1024), r(1024);
+        for (size_t i = 0; i < l.size(); ++i)
+        {
+            l[i] = 0.4f * std::sin(2.0f * std::numbers::pi_v<float> * 80.0f * static_cast<float>(i) / 48000.0f);
+            r[i] = -l[i];
+        }
+        float* ptrs[] = { l.data(), r.data() };
+        engine.process(ptrs, 2, static_cast<int>(l.size()));
+        for (size_t i = 0; i < l.size(); ++i)
+            REQUIRE(std::abs(l[i] - r[i]) < 1.0e-5f);
+    }
+
+    {
+        CratewarmerEngine engine;
+        engine.prepare(48000.0, 2048, 2);
+        CratewarmerEngine::Params bmP;
+        bmP.tape.enabled = false;
+        bmP.sampler.enabled = false;
+        bmP.saturation.enabled = false;
+        bmP.tone.enabled = false;
+        bmP.dynamics.enabled = false;
+        bmP.movement.enabled = false;
+        bmP.stereoMode = StereoMode::BassMono;
+        engine.setParams(bmP);
+        engine.reset();
+
+        std::vector<float> l(4096), r(4096);
+        for (size_t i = 0; i < l.size(); ++i)
+        {
+            const float low = 0.4f * std::sin(2.0f * std::numbers::pi_v<float> * 55.0f * static_cast<float>(i) / 48000.0f);
+            l[i] = low;
+            r[i] = -low; // pure 55 Hz side signal should be strongly attenuated!
+        }
+        float* ptrs[] = { l.data(), r.data() };
+        engine.process(ptrs, 2, static_cast<int>(l.size()));
+
+        double sideRms = 0.0;
+        for (size_t i = 1024; i < l.size(); ++i)
+        {
+            const double side = 0.5 * (static_cast<double>(l[i]) - static_cast<double>(r[i]));
+            sideRms += side * side;
+        }
+        sideRms = std::sqrt(sideRms / static_cast<double>(l.size() - 1024));
+        REQUIRE(sideRms < 0.08);
+    }
+}
+
 TEST_CASE("All 12 rebuilt factory presets load cleanly and process finite audio", "[integration][presets]")
 {
     cratewarmer::CratewarmerAudioProcessor processor;

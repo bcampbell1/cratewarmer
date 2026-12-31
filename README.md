@@ -11,15 +11,15 @@ Cross-platform audio effect plugin (macOS VST3 / AUv2 / Standalone, Windows VST3
 
 ### 6 Processing Modules (All OFF by Default)
 1. **Tape** — Studio, Vintage, and Saturated tape personalities at 7.5 / 15 / 30 ips with bias, drive, head-bump emphasis, harmonics, compression, and parallel mix.
-2. **Sampler** — Three vintage sampler models with configurable bit depth, sample rate, reconstruction filtering, aliasing, and quantization style:
+2. **Sampler** — Three vintage sampler models with configurable bit depth, sample rate, reconstruction filtering, aliasing, quantization style, and **45 RPM pitch-down `resmpl`** clock-foldover artifact (with live post-sampler waveform CRT):
    - **E-mu SP-1200** (`26,040 Hz` 12-bit linear, ZOH aliasing, selectable Out 1–2 `SSM2044`-inspired dynamic 4-pole filter, Out 3–6 static LPF, or raw Out 7–8)
    - **Akai MPC60** (`40 kHz` 12-bit non-linear companding model, `L4003` pre/de-emphasis stage)
    - **Akai S950** (variable `7.5–48 kHz` 12-bit linear, 6th-order Butterworth `MF6-50` reconstruction filter)
    > *Hardware modeling note: Public primary documentation does not include the exact Akai MPC60 factory companding ROM table or every SP-1200 static output R/C cutoff value; those stages use documented, tunable approximations rather than claiming bit-identical hardware ROM clones.*
 3. **Saturation** — Tube, Transformer, Transistor, and Console models with independent even/odd harmonic shaping and mix.
-4. **Tone** — Pre / Post / Split 3-band EQ (with draggable CRT nodes), HPF/LPF, low emphasis, and high-frequency softening.
+4. **Tone** — Pre / Post / Split 3-band EQ (with draggable CRT nodes + live 24-band phosphor spectrum analyzer), HPF/LPF, low emphasis, and high-frequency softening.
 5. **Dynamics** — Compressor with attack, release, density, parallel mix, and gain-reduction metering (0–20 dB).
-6. **Movement** — Mono-tight wow, flutter, drift, noise floor, clock instability jitter (linked to Sampler), width, and deterministic seed.
+6. **Movement** — Mono-tight wow, flutter, drift, selectable vintage noise textures (**tape hiss**, **vinyl crackle**, **crate dust**, **amp hum**) with signal-following auto-ducking, clock instability jitter (linked to Sampler), width, and deterministic seed.
 
 ### Always-Active Post-Chain Global Strip
 Runs after the 6 modules even when every module is turned `OFF`:
@@ -32,12 +32,12 @@ Runs after the 6 modules even when every module is turned `OFF`:
 
 ### Workflow & Interface
 - Dusty phosphor green matte gunmetal hardware UI with all-lowercase Menlo monospace typography (`CRATEWARMER` brand mark uppercase) and 3D milk crate icon
-- **Top-to-bottom signal flow** — drag any of the 6 module bay headers left/right to reorder the live signal chain directly (or pick from 6 curated presets in the `chain` bridge bar), feeding visually straight down into the always-active **master / post-chain** stage
+- **Top-to-bottom drag-to-reorder layout** — grab any of the 6 module bay headers left/right to reorder the live signal chain directly (no redundant routing bar), feeding straight down into the always-active **master / post-chain** stage
 - Starts clean on **`init - clean`** with a one-click **`reset`** button
 - Full **Preset Browser** overlay with categories, live search, and 12 built-in gain-staged presets (plus user preset save/duplicate/delete), plus hardware CRT **About** window
 - **A / B** comparison slots (preserving custom drag-and-drop module order per slot)
 - Hover **helper tooltips** on every control; drag for live numeric value popups; double-click to reset; Shift-drag for fine control
-- Dual analog VU meters, **RMS + Peak + Peak-Hold** stereo LED meter with CLIP latch, live CRT output telemetry (`PEAK`, `RMS`, `CREST`, `AUTO GAIN`), **`AUTO GAIN`** loudness matching, **`SOFT CLIP`** analog output ceiling, Input/Output trim, and UI scale toggle (`85%` / `100%` / `115%`)
+- Studio-calibrated dual analog VU meters (`0 vu = -18 dbfs`, click to cycle `-18 / -14 / -12 db`), **RMS + Peak + Peak-Hold** stereo LED meter with `clip` latch, live CRT output telemetry (`pk`, `rms`, `crest`, `auto`), **`auto gain`**, **`soft clip`**, **`stereo / bass mono / mono`** master mode, Input/Output trim, and UI scale toggle (`85%` / `100%` / `115%`)
 
 ## Installing Pre-Built Plugins
 

@@ -39,9 +39,10 @@ void S950Engine::reset() noexcept
 void S950Engine::setParams(const SamplerEngineParams& params) noexcept
 {
     params_ = params;
-    const double effRate = std::clamp(static_cast<double>(params_.sampleRateHz), kMinRateHz, std::min(kMaxRateHz, hostSampleRate_));
-    // MF6-50 tracks Fs * 0.40 strictly at alias = 0; higher ALIAS widens pre-filter for creative grit.
-    const double alias = static_cast<double>(clampValue(params_.alias, 0.0f, 1.0f));
+    const double pitchFactor = std::pow(2.0, -static_cast<double>(clampValue(params_.resample, 0.0f, 1.0f)));
+    const double effRate = std::clamp(static_cast<double>(params_.sampleRateHz) * pitchFactor, 3750.0, std::min(kMaxRateHz, hostSampleRate_));
+    // MF6-50 tracks Fs * 0.40 strictly at alias = 0; higher ALIAS/RESAMPLE widens pre-filter for creative grit.
+    const double alias = static_cast<double>(clampValue(params_.alias + params_.resample * 0.30f, 0.0f, 1.0f));
     const double preFc = effRate * (kBandwidthRatio + alias * 0.25);
     const double postFc = effRate * kBandwidthRatio;
 
@@ -67,8 +68,9 @@ float S950Engine::processSample(int channel, float input) noexcept
     // Pre-ADC 6th-order Butterworth (MF6-50) anti-alias filter.
     const double preFiltered = preButterworth_[ch].process(preClipped);
 
-    // Variable 7.5-48 kHz sample-and-hold clock + 12-bit linear quantization.
-    const double effRate = std::clamp(static_cast<double>(params_.sampleRateHz), kMinRateHz, std::min(kMaxRateHz, hostSampleRate_));
+    // Variable 7.5-48 kHz sample-and-hold clock (scaled by 45 rpm pitch-down resample) + 12-bit linear quantization.
+    const double pitchFactor = std::pow(2.0, -static_cast<double>(clampValue(params_.resample, 0.0f, 1.0f)));
+    const double effRate = std::clamp(static_cast<double>(params_.sampleRateHz) * pitchFactor, 3750.0, std::min(kMaxRateHz, hostSampleRate_));
     if (clocks_[ch].tick(effRate, static_cast<double>(params_.clockJitterRatio)))
     {
         heldSamples_[ch] = quantizeLinear(static_cast<float>(preFiltered), params_.bitDepth, params_.quantMode, rngStates_[ch]);

@@ -10,6 +10,7 @@ inline constexpr const char* kBypass = "bypass";
 inline constexpr const char* kRouting = "routing";
 inline constexpr const char* kAutoGain = "auto_gain";
 inline constexpr const char* kSoftClip = "soft_clip";
+inline constexpr const char* kStereoMode = "stereo_mode";
 
 // Global Post-Chain Controls (independent of module power switches!)
 inline constexpr const char* kMacroTexture = "macro_texture";
@@ -41,6 +42,7 @@ inline constexpr const char* kSamplerBitDepth = "sampler_bit_depth";
 inline constexpr const char* kSamplerRateHz = "sampler_rate_hz";
 inline constexpr const char* kSamplerRecon = "sampler_recon";
 inline constexpr const char* kSamplerAlias = "sampler_alias";
+inline constexpr const char* kSamplerResample = "sampler_resample";
 inline constexpr const char* kSamplerQuantMode = "sampler_quant_mode";
 inline constexpr const char* kSp1200OutMode = "sp1200_out_mode";
 
@@ -78,6 +80,7 @@ inline constexpr const char* kMovWow = "mov_wow";
 inline constexpr const char* kMovFlutter = "mov_flutter";
 inline constexpr const char* kMovDrift = "mov_drift";
 inline constexpr const char* kMovNoise = "mov_noise";
+inline constexpr const char* kMovNoiseFlavor = "mov_noise_flavor";
 inline constexpr const char* kMovClockInstab = "mov_clock_instab";
 inline constexpr const char* kMovWidth = "mov_width";
 inline constexpr const char* kMovSeed = "mov_seed";

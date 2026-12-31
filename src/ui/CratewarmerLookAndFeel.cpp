@@ -311,12 +311,20 @@ void CratewarmerLookAndFeel::drawRotarySlider(juce::Graphics& g,
     g.fillEllipse(cx - knobR, cy - knobR, knobR * 2.0f, knobR * 2.0f);
 
     const float capR = knobR * 0.78f;
-    juce::ColourGradient capGrad(juce::Colour(isHero ? 0xff707873 : 0xff2b312e), cx - capR * 0.45f, cy - capR * 0.55f,
+    const bool hovered = enabled && slider.isMouseOverOrDragging();
+    if (hovered)
+    {
+        g.setColour(Palette::kPhosphor.withAlpha(isHero ? 0.24f : 0.20f));
+        g.drawEllipse(cx - knobR - 1.5f, cy - knobR - 1.5f, (knobR + 1.5f) * 2.0f, (knobR + 1.5f) * 2.0f, 1.4f);
+    }
+
+    juce::ColourGradient capGrad(juce::Colour(isHero ? 0xff707873 : (hovered ? 0xff343c38 : 0xff2b312e)),
+                                 cx - capR * 0.45f, cy - capR * 0.55f,
                                  juce::Colour(0xff121513), cx + capR * 0.55f, cy + capR * 0.6f, true);
     g.setGradientFill(capGrad);
     g.fillEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f);
 
-    g.setColour(juce::Colour(0x3ce5f2e8));
+    g.setColour(hovered ? Palette::kPhosphor.withAlpha(0.55f) : juce::Colour(0x3ce5f2e8));
     g.drawEllipse(cx - capR, cy - capR, capR * 2.0f, capR * 2.0f, 0.9f);
 
     const float ptrLen = capR * 0.80f;

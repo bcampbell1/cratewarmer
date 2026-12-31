@@ -47,14 +47,16 @@ void MPC60Engine::reset() noexcept
 void MPC60Engine::setParams(const SamplerEngineParams& params) noexcept
 {
     params_ = params;
-    const double targetRate = std::clamp(static_cast<double>(params_.sampleRateHz), 4000.0, hostSampleRate_);
-    const double alias = static_cast<double>(clampValue(params_.alias, 0.0f, 1.0f));
+    const double pitchFactor = std::pow(2.0, -static_cast<double>(clampValue(params_.resample, 0.0f, 1.0f)));
+    const double targetRate = std::clamp(static_cast<double>(params_.sampleRateHz) * pitchFactor, 4000.0, hostSampleRate_);
+    const double alias = static_cast<double>(clampValue(params_.alias + params_.resample * 0.30f, 0.0f, 1.0f));
     const double lcCutoff = std::min(kLcCutoffHz, 0.45 * targetRate * (1.0 + 0.35 * alias));
+    const double postCutoff = std::min(kLcCutoffHz * (0.60 + 0.40 * pitchFactor), 0.45 * hostSampleRate_);
 
     for (int ch = 0; ch < kMaxChannels; ++ch)
     {
         preLcFilters_[static_cast<size_t>(ch)].setCutoffHz(lcCutoff);
-        postLcFilters_[static_cast<size_t>(ch)].setCutoffHz(std::min(kLcCutoffHz, 0.45 * hostSampleRate_));
+        postLcFilters_[static_cast<size_t>(ch)].setCutoffHz(postCutoff);
     }
 }
 
@@ -83,8 +85,9 @@ float MPC60Engine::processSample(int channel, float input) noexcept
     constexpr double kHeadroomDrive = 1.05;
     const float adcIn = static_cast<float>(std::tanh(intoAdc * kHeadroomDrive) / std::tanh(kHeadroomDrive));
 
-    // 40 kHz nominal clock + 12-bit non-linear companding curve.
-    const double clockHz = std::clamp(static_cast<double>(params_.sampleRateHz), 4000.0, hostSampleRate_);
+    // 40 kHz nominal clock (scaled by 45 rpm pitch-down resample) + 12-bit non-linear companding curve.
+    const double pitchFactor = std::pow(2.0, -static_cast<double>(clampValue(params_.resample, 0.0f, 1.0f)));
+    const double clockHz = std::clamp(static_cast<double>(params_.sampleRateHz) * pitchFactor, 4000.0, hostSampleRate_);
     if (clocks_[ch].tick(clockHz, static_cast<double>(params_.clockJitterRatio)))
     {
         heldSamples_[ch] = activeCompander_->process(adcIn, params_.bitDepth, params_.quantMode, rngStates_[ch]);

@@ -7,22 +7,31 @@
 
 namespace cratewarmer::ui
 {
-/** Warm dusty sage-phosphor backlit analog VU meter (-20..+3 dB, red clip zone). */
+/**
+ * Studio-calibrated dusty sage-phosphor backlit analog VU meter (-20..+3 VU, red clip zone).
+ * Calibrated to 0 VU = -18 dBFS by default (click to cycle -18 / -14 / -12 dBFS reference).
+ */
 class VuMeterComponent final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     explicit VuMeterComponent(juce::String channelLabel);
 
-    void setLevel(float linearLevel);
+    void setLevel(float rmsLinearLevel);
+    void setReferenceDb(float refDb);
+    [[nodiscard]] float getReferenceDb() const noexcept { return refDb_; }
+    std::function<void()> onCalibrationClicked;
+
     void paint(juce::Graphics& g) override;
+    void mouseDown(const juce::MouseEvent&) override;
 
 private:
     juce::String channelLabel_;
     float needlePos_ = 0.0f;
+    float refDb_ = -18.0f;
 };
 
 /**
- * Dual vertical stereo RMS + Peak + Peak-Hold LED bar meter with top CLIP latch.
+ * Dual vertical stereo RMS + Peak + Peak-Hold LED bar meter with top clip latch.
  * Solid bright inner bars = RMS loudness; translucent upper extension = Peak;
  * crisp tick = Peak Hold (click to reset peak hold & clip indicator).
  */
@@ -51,7 +60,7 @@ private:
 
 /**
  * Dusty phosphor green CRT digital output telemetry bar showing live
- * PEAK (hold), RMS loudness, CREST factor (punch), and AUTO GAIN / SOFT CLIP status.
+ * pk (hold), rms loudness, crest factor (punch), and auto / soft ceil status.
  * Click to reset peak-hold and clip latch.
  */
 class OutputTelemetryDisplay final : public juce::Component, public juce::SettableTooltipClient
@@ -93,54 +102,65 @@ private:
     bool enabled_ = false;
 };
 
-/** Twin brushed-metal spinning tape reels window for TAPE module. */
+/** Twin brushed-metal spinning tape reels + magnetic ribbon & head glow for tape module. */
 class TapeReelDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    void advance(bool running, float speedFactor, bool enabled);
+    void advance(bool running, float speedFactor, float signalLevel, float drive01, bool enabled);
     void paint(juce::Graphics& g) override;
 
 private:
     void drawReel(juce::Graphics& g, float cx, float cy, float radius) const;
     float angle_ = 0.0f;
+    float headGlow_ = 0.0f;
+    float flutterPhase_ = 0.0f;
     bool enabled_ = false;
 };
 
-/** Dusty phosphor green dot-matrix CRT/LCD window for SAMPLER module. */
+/** Dusty phosphor green dot-matrix CRT showing real live post-sampler waveform. */
 class SamplerLcdDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    void setState(const juce::String& modelName, float bits, float rateKhz, bool enabled);
+    void setState(const juce::String& modelName,
+                  float bits,
+                  float rateKhz,
+                  float resample01,
+                  bool enabled,
+                  const std::array<float, 256>& waveform);
     void paint(juce::Graphics& g) override;
 
 private:
-    juce::String modelName_{ "SP-1200" };
+    juce::String modelName_{ "sp-1200" };
     float bits_ = 12.0f;
     float rateKhz_ = 26.04f;
+    float resample_ = 0.0f;
     bool enabled_ = false;
+    std::array<float, 256> wave_{};
 };
 
-/** Glass vacuum-tube bay for SATURATION module (dim/dark when OFF). */
+/** Glass vacuum-tube bay with audio-reactive phosphor filament breathing. */
 class TubeGlowDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    void setState(float drive01, int modelIdx, bool enabled);
+    void setState(float drive01, int modelIdx, float signalLevel, bool enabled);
     void paint(juce::Graphics& g) override;
 
 private:
     float drive_ = 0.20f;
+    float liveGlow_ = 0.0f;
     int modelIdx_ = 0;
     bool enabled_ = false;
 };
 
 /**
- * Interactive phosphor CRT EQ curve for TONE module.
- * Dragging the LOW / MID / HIGH round nodes updates the plugin parameters live!
+ * Interactive phosphor CRT EQ curve with live 24-band post-EQ spectrum overlay.
+ * Dragging the low / mid / high nodes updates the plugin parameters live!
  */
 class EqCurveDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     void setState(float lowDb, float midDb, float highDb, float hpfHz, float lpfHz, bool enabled);
+    void updateSpectrum(const std::array<float, 512>& audioSamples, double sampleRate);
     std::function<void(int bandIdx, float newDb)> onBandDragged;
 
     void paint(juce::Graphics& g) override;
@@ -149,6 +169,7 @@ public:
     void mouseUp(const juce::MouseEvent&) override { activeNode_ = -1; }
 
 private:
+    static constexpr size_t kNumSpecBins = 24;
     juce::Point<float> getNodePos(int bandIdx) const noexcept;
 
     float lowDb_ = 0.0f;
@@ -158,13 +179,14 @@ private:
     float lpfHz_ = 20000.0f;
     bool enabled_ = false;
     int activeNode_ = -1;
+    std::array<float, kNumSpecBins> specBins_{};
 };
 
-/** Live animated phosphor CRT oscilloscope wave for MOVEMENT module. */
+/** Live animated phosphor CRT oscilloscope wave + dust sparkle glints for movement module. */
 class MovementWaveDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
-    void advance(float wow, float flutter, float drift, bool enabled);
+    void advance(float wow, float flutter, float drift, float width, float dustSparkle, bool enabled);
     void paint(juce::Graphics& g) override;
 
 private:
@@ -172,6 +194,8 @@ private:
     float wow_ = 0.0f;
     float flutter_ = 0.0f;
     float drift_ = 0.0f;
+    float width_ = 0.5f;
+    float sparkle_ = 0.0f;
     bool enabled_ = false;
 };
 } // namespace cratewarmer::ui

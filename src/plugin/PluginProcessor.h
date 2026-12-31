@@ -62,6 +62,14 @@ public:
 
     [[nodiscard]] float getGainReductionDb() const noexcept { return engine_.getGainReductionDb(); }
     [[nodiscard]] dsp::MeterSnapshot getMeters() const noexcept { return engine_.getMeters(); }
+    void copySamplerWaveform(std::array<float, dsp::CratewarmerEngine::kScopeSize>& out) const noexcept
+    {
+        engine_.copySamplerWaveform(out);
+    }
+    void copyToneSpectrumBuffer(std::array<float, dsp::CratewarmerEngine::kSpecSize>& out) const noexcept
+    {
+        engine_.copyToneSpectrumBuffer(out);
+    }
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
@@ -79,6 +87,7 @@ private:
     std::atomic<float>* routingParam_ = nullptr;
     std::atomic<float>* autoGainParam_ = nullptr;
     std::atomic<float>* softClipParam_ = nullptr;
+    std::atomic<float>* stereoModeParam_ = nullptr;
 
     // Global post-chain controls
     std::atomic<float>* macroTextureParam_ = nullptr;
@@ -110,6 +119,7 @@ private:
     std::atomic<float>* samplerRateHzParam_ = nullptr;
     std::atomic<float>* samplerReconParam_ = nullptr;
     std::atomic<float>* samplerAliasParam_ = nullptr;
+    std::atomic<float>* samplerResampleParam_ = nullptr;
     std::atomic<float>* samplerQuantModeParam_ = nullptr;
     std::atomic<float>* sp1200OutModeParam_ = nullptr;
 
@@ -147,6 +157,7 @@ private:
     std::atomic<float>* movFlutterParam_ = nullptr;
     std::atomic<float>* movDriftParam_ = nullptr;
     std::atomic<float>* movNoiseParam_ = nullptr;
+    std::atomic<float>* movNoiseFlavorParam_ = nullptr;
     std::atomic<float>* movClockInstabParam_ = nullptr;
     std::atomic<float>* movWidthParam_ = nullptr;
     std::atomic<float>* movSeedParam_ = nullptr;

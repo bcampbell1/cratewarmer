@@ -1,7 +1,9 @@
 #include "ui/HardwareDisplays.h"
 #include "ui/CratewarmerLookAndFeel.h"
 
+#include <algorithm>
 #include <cmath>
+#include <numbers>
 
 namespace cratewarmer::ui
 {
@@ -13,19 +15,67 @@ void drawCrtScanlines(juce::Graphics& g, juce::Rectangle<float> b)
     for (float y = b.getY() + 2.0f; y < b.getBottom() - 1.0f; y += 3.0f)
         g.drawHorizontalLine(static_cast<int>(y), b.getX() + 1.0f, b.getRight() - 1.0f);
 }
+
+void drawCrtVignette(juce::Graphics& g, juce::Rectangle<float> b, float cornerRadius)
+{
+    juce::ColourGradient vig(juce::Colours::transparentBlack, b.getCentreX(), b.getCentreY(),
+                             juce::Colour(0x55000000), b.getX(), b.getY(), true);
+    g.setGradientFill(vig);
+    g.fillRoundedRectangle(b, cornerRadius);
+
+    juce::ColourGradient glass(juce::Colour(0x14d8f2de), b.getX(), b.getY(),
+                               juce::Colours::transparentWhite, b.getX(), b.getY() + b.getHeight() * 0.42f, false);
+    g.setGradientFill(glass);
+    g.fillRoundedRectangle(b, cornerRadius);
+}
+
+// Piecewise-linear mapping matching the exact painted analog VU tick positions:
+// -20 VU (0.08), -10 VU (0.28), -7 VU (0.42), -5 VU (0.54), -3 VU (0.66), 0 VU (0.78), +3 VU (0.94)
+float vuDbToDialPos(float vuDb) noexcept
+{
+    static constexpr float kDbPts[]  = { -26.0f, -20.0f, -10.0f, -7.0f, -5.0f, -3.0f,  0.0f,  3.0f,  5.0f };
+    static constexpr float kPosPts[] = {   0.0f,  0.08f,  0.28f, 0.42f, 0.54f, 0.66f, 0.78f, 0.94f, 1.00f };
+    constexpr int kCount = 9;
+
+    if (vuDb <= kDbPts[0]) return 0.0f;
+    if (vuDb >= kDbPts[kCount - 1]) return 1.0f;
+    for (int i = 0; i < kCount - 1; ++i)
+    {
+        if (vuDb <= kDbPts[i + 1])
+        {
+            const float t = (vuDb - kDbPts[i]) / (kDbPts[i + 1] - kDbPts[i]);
+            return kPosPts[i] + t * (kPosPts[i + 1] - kPosPts[i]);
+        }
+    }
+    return 1.0f;
+}
 } // namespace
 
 // ============================================================================
-// VuMeterComponent
+// VuMeterComponent (Studio-Calibrated 0 VU = -18 / -14 / -12 dBFS)
 // ============================================================================
 VuMeterComponent::VuMeterComponent(juce::String channelLabel)
     : channelLabel_(std::move(channelLabel)) {}
 
-void VuMeterComponent::setLevel(float linearLevel)
+void VuMeterComponent::setReferenceDb(float refDb)
 {
-    const float db = (linearLevel > 1.0e-5f) ? (20.0f * std::log10(linearLevel)) : -60.0f;
-    const float target = juce::jlimit(0.0f, 1.0f, (db + 23.0f) / 26.0f);
-    needlePos_ += (target - needlePos_) * 0.30f;
+    refDb_ = refDb;
+    repaint();
+}
+
+void VuMeterComponent::mouseDown(const juce::MouseEvent&)
+{
+    if (onCalibrationClicked)
+        onCalibrationClicked();
+}
+
+void VuMeterComponent::setLevel(float rmsLinearLevel)
+{
+    const float dbfs = (rmsLinearLevel > 1.0e-5f) ? (20.0f * std::log10(rmsLinearLevel)) : -72.0f;
+    const float vuDb = dbfs - refDb_; // e.g., -18 dBFS => 0 VU!
+    const float target = vuDbToDialPos(vuDb);
+    const float coeff = (target > needlePos_) ? 0.36f : 0.22f;
+    needlePos_ += (target - needlePos_) * coeff;
     repaint();
 }
 
@@ -78,18 +128,24 @@ void VuMeterComponent::paint(juce::Graphics& g)
     g.setColour(juce::Colour(0xff1c261e));
     g.setFont(makeRetroFont(8.5f, true));
     g.drawText(channelLabel_, face.toNearestInt().withTrimmedTop(3), juce::Justification::centredTop, false);
-    g.setFont(makeRetroFont(10.0f, true));
+    g.setFont(makeRetroFont(9.5f, true));
     g.drawText("vu", face.toNearestInt().withTrimmedBottom(6), juce::Justification::centredBottom, false);
+
+    // Subtle calibration reference tag in bottom-right corner (click VU to cycle -18 / -14 / -12)
+    g.setColour(juce::Colour(0x9a1c261e));
+    g.setFont(makeRetroFont(6.8f, true));
+    g.drawText(juce::String(static_cast<int>(std::lround(refDb_))),
+               face.toNearestInt().reduced(4, 3), juce::Justification::bottomRight, false);
 
     const float needleAngle = aStart + needlePos_ * (aEnd - aStart);
     const float nx = cx + std::sin(needleAngle) * (r + 3.0f);
     const float ny = cy - std::cos(needleAngle) * (r + 3.0f);
     g.setColour(juce::Colour(0x45000000));
     g.drawLine(cx + 1.2f, cy, nx + 1.2f, ny, 1.8f);
-    g.setColour(juce::Colour(0xff141915));
-    g.drawLine(cx, cy, nx, ny, 1.4f);
+    g.setColour(needlePos_ >= 0.78f ? juce::Colour(0xff3a1410) : juce::Colour(0xff141915));
+    g.drawLine(cx, cy, nx, ny, 1.45f);
 
-    juce::ColourGradient glass(juce::Colour(0x22ffffff), face.getX(), face.getY(),
+    juce::ColourGradient glass(juce::Colour(0x24ffffff), face.getX(), face.getY(),
                                juce::Colours::transparentWhite, face.getX(), face.getCentreY(), false);
     g.setGradientFill(glass);
     g.fillRoundedRectangle(face, 2.5f);
@@ -109,7 +165,7 @@ void LedBarMeterComponent::setLevels(float peakL, float peakR, float rmsL, float
     if (peakL_ >= holdL_)
     {
         holdL_ = peakL_;
-        holdTimerL_ = 48; // ~1.6 s at 30 Hz
+        holdTimerL_ = 48;
     }
     else if (holdTimerL_ > 0)
     {
@@ -165,7 +221,6 @@ void LedBarMeterComponent::paint(juce::Graphics& g)
     g.setColour(Palette::kPanelBevelLight.withAlpha(0.5f));
     g.drawRoundedRectangle(b, 3.0f, 0.8f);
 
-    // Top CLIP LED cap
     const auto clipRect = juce::Rectangle<float>(b.getX() + 3.0f, b.getY() + 3.0f, b.getWidth() - 6.0f, 7.0f);
     const bool clipHot = clipLatched_ || (clipAmt_ > 0.06f);
     g.setColour(clipHot ? Palette::kWarnRed : Palette::kWarnRed.withAlpha(0.14f));
@@ -177,7 +232,6 @@ void LedBarMeterComponent::paint(juce::Graphics& g)
         g.drawText("clip", clipRect.toNearestInt(), juce::Justification::centred, false);
     }
 
-    // Meter bar region (between CLIP cap and bottom L/R labels)
     const float barTop = clipRect.getBottom() + 3.0f;
     const float barBottom = b.getBottom() - 12.0f;
     const float barH = std::max(10.0f, barBottom - barTop);
@@ -189,7 +243,7 @@ void LedBarMeterComponent::paint(juce::Graphics& g)
 
     auto toNorm = [](float lin) -> float {
         const float db = (lin > 1.0e-5f) ? (20.0f * std::log10(lin)) : -60.0f;
-        return juce::jlimit(0.0f, 1.0f, (db + 48.0f) / 48.0f); // -48..0 dBFS
+        return juce::jlimit(0.0f, 1.0f, (db + 48.0f) / 48.0f);
     };
 
     auto drawCol = [&](float x, float peak, float rms, float hold) {
@@ -207,9 +261,9 @@ void LedBarMeterComponent::paint(juce::Graphics& g)
                                                  : Palette::kPhosphor;
 
             if (i < rmsLit)
-                g.setColour(onCol); // Solid bright = RMS loudness body
+                g.setColour(onCol);
             else if (i < peakLit)
-                g.setColour(onCol.withAlpha(0.45f)); // Translucent = instantaneous Peak above RMS
+                g.setColour(onCol.withAlpha(0.45f));
             else
                 g.setColour(onCol.withAlpha(0.10f));
 
@@ -228,7 +282,6 @@ void LedBarMeterComponent::paint(juce::Graphics& g)
     drawCol(xL, peakL_, rmsL_, holdL_);
     drawCol(xR, peakR_, rmsR_, holdR_);
 
-    // Subtle l / r labels at bottom
     g.setColour(Palette::kIvoryMuted);
     g.setFont(makeRetroFont(7.2f, true));
     g.drawText("l", static_cast<int>(xL), static_cast<int>(barBottom + 1.0f), static_cast<int>(colW), 10,
@@ -238,7 +291,7 @@ void LedBarMeterComponent::paint(juce::Graphics& g)
 }
 
 // ============================================================================
-// OutputTelemetryDisplay (CRT Digital PEAK / RMS / CREST / AUTO-GAIN Strip)
+// OutputTelemetryDisplay (CRT Digital pk / rms / crest / auto Strip)
 // ============================================================================
 void OutputTelemetryDisplay::setTelemetry(float peakLinear,
                                           float rmsLinear,
@@ -257,7 +310,7 @@ void OutputTelemetryDisplay::setTelemetry(float peakLinear,
     if (peakInstDb_ >= peakHoldDb_)
     {
         peakHoldDb_ = peakInstDb_;
-        peakHoldTimer_ = 60; // ~2.0 s hold at 30 Hz
+        peakHoldTimer_ = 60;
     }
     else if (peakHoldTimer_ > 0)
     {
@@ -295,6 +348,7 @@ void OutputTelemetryDisplay::paint(juce::Graphics& g)
     g.setColour(Palette::kLcdBg);
     g.fillRoundedRectangle(b, 3.0f);
     drawCrtScanlines(g, b);
+    drawCrtVignette(g, b, 3.0f);
     g.setColour(clipLatched_ ? Palette::kWarnRed.withAlpha(0.85f) : Palette::kPhosphorDim.withAlpha(0.75f));
     g.drawRoundedRectangle(b, 3.0f, 0.9f);
 
@@ -311,23 +365,19 @@ void OutputTelemetryDisplay::paint(juce::Graphics& g)
 
     g.setFont(makeRetroFont(8.4f, true));
 
-    // Row 1 Left: peak (hold)
     const bool hotPeak = peakHoldDb_ >= -0.6f;
     g.setColour(hotPeak ? Palette::kWarnRed : Palette::kIvory);
     g.drawText("pk " + formatDb(peakHoldDb_) + " db", x, y0, halfW, 13, juce::Justification::centredLeft, false);
 
-    // Row 1 Right: rms loudness
     g.setColour(Palette::kPhosphorBright);
     g.drawText("rms " + formatDb(rmsDb_) + " db", x + halfW, y0, halfW, 13, juce::Justification::centredRight, false);
 
-    // Row 2 Left: crest factor (peak - rms punch)
     const bool hasSig = (rmsDb_ > -52.0f && peakInstDb_ > -52.0f);
     const float crestDb = hasSig ? juce::jlimit(0.0f, 36.0f, peakInstDb_ - rmsDb_) : 0.0f;
     g.setColour(Palette::kIvoryMuted);
     g.drawText(hasSig ? ("crest " + juce::String(crestDb, 1) + " db") : "crest --.- db",
                x, y1, halfW + 4, 13, juce::Justification::centredLeft, false);
 
-    // Row 2 Right: soft-clip activity or live auto-gain trim
     if (clipAmt_ > 0.06f && softClipOn_)
     {
         g.setColour(Palette::kLedAmber);
@@ -401,7 +451,6 @@ void GrArcMeterComponent::paint(juce::Graphics& g)
     g.setFont(makeRetroFont(9.5f, true));
     g.drawText("gr db", face.toNearestInt().withTrimmedBottom(6), juce::Justification::centredBottom, false);
 
-    // 0 dB on left, 20 dB on right (clean intuitive reading matching mockup).
     const float pos = grDb_ / 20.0f;
     const float a = aStart + pos * (aEnd - aStart);
     g.setColour(enabled_ ? juce::Colour(0xff141915) : Palette::kPhosphorDim);
@@ -409,20 +458,27 @@ void GrArcMeterComponent::paint(juce::Graphics& g)
 }
 
 // ============================================================================
-// TapeReelDisplay
+// TapeReelDisplay (Spinning Reels + Magnetic Tape Ribbon + Reactive Head Glow)
 // ============================================================================
-void TapeReelDisplay::advance(bool running, float speedFactor, bool enabled)
+void TapeReelDisplay::advance(bool running, float speedFactor, float signalLevel, float drive01, bool enabled)
 {
     const bool changed = (enabled_ != enabled);
     enabled_ = enabled;
+
+    const float targetGlow = enabled ? juce::jlimit(0.0f, 1.0f, signalLevel * (0.65f + 1.4f * drive01)) : 0.0f;
+    headGlow_ += (targetGlow - headGlow_) * 0.28f;
+
     if (running && enabled)
     {
         angle_ += 0.016f * speedFactor;
         if (angle_ > juce::MathConstants<float>::twoPi)
             angle_ -= juce::MathConstants<float>::twoPi;
+        flutterPhase_ += 0.24f * speedFactor;
+        if (flutterPhase_ > juce::MathConstants<float>::twoPi)
+            flutterPhase_ -= juce::MathConstants<float>::twoPi;
         repaint();
     }
-    else if (changed)
+    else if (changed || headGlow_ > 0.01f)
     {
         repaint();
     }
@@ -430,8 +486,9 @@ void TapeReelDisplay::advance(bool running, float speedFactor, bool enabled)
 
 void TapeReelDisplay::drawReel(juce::Graphics& g, float cx, float cy, float radius) const
 {
-    g.setColour(juce::Colour(0xff161a17));
-    g.fillEllipse(cx - radius * 0.90f, cy - radius * 0.90f, radius * 1.8f, radius * 1.8f);
+    // Wound magnetic oxide tape pack behind metal flange
+    g.setColour(juce::Colour(0xff1c1714));
+    g.fillEllipse(cx - radius * 0.92f, cy - radius * 0.92f, radius * 1.84f, radius * 1.84f);
 
     const auto hiCol = enabled_ ? juce::Colour(0xff9aa59c) : juce::Colour(0xff424944);
     const auto loCol = enabled_ ? juce::Colour(0xff383f3a) : juce::Colour(0xff1c201d);
@@ -467,10 +524,47 @@ void TapeReelDisplay::paint(juce::Graphics& g)
         clip.addRoundedRectangle(b.reduced(1.0f), 3.5f);
         g.reduceClipRegion(clip);
 
-        const float r = b.getHeight() * 0.66f;
-        const float cy = b.getCentreY() + 8.0f;
-        drawReel(g, b.getX() + b.getWidth() * 0.28f, cy, r);
-        drawReel(g, b.getX() + b.getWidth() * 0.72f, cy, r);
+        const float r = b.getHeight() * 0.56f;
+        const float cy = b.getY() + b.getHeight() * 0.46f;
+        const float leftX = b.getX() + b.getWidth() * 0.27f;
+        const float rightX = b.getX() + b.getWidth() * 0.73f;
+
+        // Magnetic tape ribbon path running from reels -> bottom rollers -> center head
+        const float rollerY = b.getBottom() - 7.5f;
+        const float rollerLx = b.getX() + 14.0f;
+        const float rollerRx = b.getRight() - 14.0f;
+        const float shimmer = enabled_ ? (std::sin(flutterPhase_) * headGlow_ * 0.9f) : 0.0f;
+
+        juce::Path ribbon;
+        ribbon.startNewSubPath(leftX - r * 0.75f, cy + r * 0.2f);
+        ribbon.lineTo(rollerLx, rollerY);
+        ribbon.lineTo(b.getCentreX(), rollerY - 2.0f + shimmer);
+        ribbon.lineTo(rollerRx, rollerY);
+        ribbon.lineTo(rightX + r * 0.75f, cy + r * 0.2f);
+        g.setColour(juce::Colour(enabled_ ? 0xff4c392d : 0xff27211d));
+        g.strokePath(ribbon, juce::PathStrokeType(1.6f));
+
+        // Draw spinning reels above the ribbon
+        drawReel(g, leftX, cy, r);
+        drawReel(g, rightX, cy, r);
+
+        // Metal tension rollers + center record/repro head block
+        for (float rx : { rollerLx, rollerRx })
+        {
+            g.setColour(juce::Colour(0xff707873));
+            g.fillEllipse(rx - 3.0f, rollerY - 3.0f, 6.0f, 6.0f);
+            g.setColour(juce::Colour(0xff141815));
+            g.fillEllipse(rx - 1.2f, rollerY - 1.2f, 2.4f, 2.4f);
+        }
+
+        const juce::Rectangle<float> headRect(b.getCentreX() - 9.0f, b.getBottom() - 11.0f, 18.0f, 9.0f);
+        g.setColour(juce::Colour(0xff2d3430));
+        g.fillRoundedRectangle(headRect, 2.0f);
+        if (enabled_ && headGlow_ > 0.03f)
+        {
+            g.setColour(Palette::kPhosphor.withAlpha(0.22f + 0.58f * headGlow_));
+            g.fillRect(b.getCentreX() - 4.0f, headRect.getY() + 1.0f, 8.0f, 2.0f);
+        }
     }
 
     g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
@@ -478,17 +572,21 @@ void TapeReelDisplay::paint(juce::Graphics& g)
 }
 
 // ============================================================================
-// SamplerLcdDisplay
+// SamplerLcdDisplay (Real Live Post-Sampler Audio Waveform!)
 // ============================================================================
-void SamplerLcdDisplay::setState(const juce::String& modelName, float bits, float rateKhz, bool enabled)
+void SamplerLcdDisplay::setState(const juce::String& modelName,
+                                 float bits,
+                                 float rateKhz,
+                                 float resample01,
+                                 bool enabled,
+                                 const std::array<float, 256>& waveform)
 {
-    if (modelName_ == modelName && std::abs(bits_ - bits) < 0.05f &&
-        std::abs(rateKhz_ - rateKhz) < 0.05f && enabled_ == enabled)
-        return;
     modelName_ = modelName;
     bits_ = bits;
     rateKhz_ = rateKhz;
+    resample_ = resample01;
     enabled_ = enabled;
+    wave_ = waveform;
     repaint();
 }
 
@@ -500,39 +598,74 @@ void SamplerLcdDisplay::paint(juce::Graphics& g)
 
     const auto col = enabled_ ? Palette::kPhosphor : Palette::kPhosphorDim.withAlpha(0.35f);
     g.setColour(col);
-    g.setFont(makeRetroFont(12.5f, true));
-    g.drawText(modelName_.toLowerCase(), b.toNearestInt().withTrimmedTop(4).withHeight(18),
-               juce::Justification::centred, false);
+    g.setFont(makeRetroFont(11.0f, true));
+    g.drawText(modelName_.toLowerCase(),
+               static_cast<int>(b.getX()) + 7, static_cast<int>(b.getY()) + 3,
+               static_cast<int>(b.getWidth() * 0.55f), 15,
+               juce::Justification::centredLeft, false);
 
-    const float wy = b.getY() + 26.0f;
-    const float wh = b.getHeight() - 32.0f;
+    // Compact live spec badge on top-right (e.g. "12b 26k" or "45rpm")
+    g.setColour(col.withAlpha(enabled_ ? 0.78f : 0.30f));
+    g.setFont(makeRetroFont(7.8f, true));
+    const juce::String badge = (resample_ > 0.08f)
+                             ? (juce::String(static_cast<int>(std::lround(bits_))) + "b -45")
+                             : (juce::String(static_cast<int>(std::lround(bits_))) + "b " + juce::String(rateKhz_, 0) + "k");
+    g.drawText(badge,
+               static_cast<int>(b.getCentreX()), static_cast<int>(b.getY()) + 4,
+               static_cast<int>(b.getWidth() * 0.5f) - 7, 13,
+               juce::Justification::centredRight, false);
+
+    // Subtle center baseline
+    const float wy = b.getY() + 21.0f;
+    const float wh = b.getHeight() - 25.0f;
     const float midY = wy + wh * 0.5f;
-    constexpr int bars = 26;
-    const float barW = (b.getWidth() - 16.0f) / bars;
-    for (int i = 0; i < bars; ++i)
+    g.setColour(Palette::kPhosphorDim.withAlpha(enabled_ ? 0.25f : 0.10f));
+    g.drawHorizontalLine(static_cast<int>(midY), b.getX() + 5.0f, b.getRight() - 5.0f);
+
+    // Auto-ranged live oscilloscope trace so even -24 dBFS tracks look alive & crisp
+    float maxAbs = 0.0f;
+    for (float s : wave_)
+        maxAbs = std::max(maxAbs, std::abs(s));
+    const float visualGain = (maxAbs > 0.002f) ? std::clamp(0.75f / std::max(0.14f, maxAbs), 1.0f, 5.5f) : 1.0f;
+
+    juce::Path trace;
+    constexpr int numPts = 72;
+    const float x0 = b.getX() + 6.0f;
+    const float spanW = b.getWidth() - 12.0f;
+    for (int i = 0; i < numPts; ++i)
     {
-        const float phaseOff = (modelName_ == "MPC60" ? 1.1f : (modelName_ == "S950" ? 2.2f : 0.0f));
-        const float env = 0.20f + 0.80f * std::abs(std::sin(static_cast<float>(i) * 0.43f + phaseOff));
-        const float bh = std::max(2.0f, wh * env * (i % 3 == 0 ? 0.92f : 0.65f));
-        g.setColour(col.withAlpha(enabled_ ? (0.35f + 0.65f * env) : 0.25f));
-        g.fillRect(b.getX() + 8.0f + static_cast<float>(i) * barW, midY - bh * 0.5f, barW - 1.2f, bh);
+        const size_t idx = static_cast<size_t>((i * static_cast<int>(wave_.size() - 1)) / (numPts - 1));
+        const float sample = enabled_ ? juce::jlimit(-1.0f, 1.0f, wave_[idx] * visualGain) : 0.0f;
+        const float px = x0 + (static_cast<float>(i) / static_cast<float>(numPts - 1)) * spanW;
+        const float py = midY - sample * (wh * 0.45f);
+        if (i == 0) trace.startNewSubPath(px, py);
+        else trace.lineTo(px, py);
     }
 
+    if (enabled_)
+    {
+        g.setColour(col.withAlpha(0.24f));
+        g.strokePath(trace, juce::PathStrokeType(3.6f));
+    }
+    g.setColour(enabled_ ? Palette::kPhosphorBright : col);
+    g.strokePath(trace, juce::PathStrokeType(1.35f));
+
     drawCrtScanlines(g, b);
+    drawCrtVignette(g, b, 4.0f);
     g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
     g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
 }
 
 // ============================================================================
-// TubeGlowDisplay
+// TubeGlowDisplay (Audio-Reactive Vacuum Tube Filament Breathing!)
 // ============================================================================
-void TubeGlowDisplay::setState(float drive01, int modelIdx, bool enabled)
+void TubeGlowDisplay::setState(float drive01, int modelIdx, float signalLevel, bool enabled)
 {
-    if (std::abs(drive_ - drive01) < 0.01f && modelIdx_ == modelIdx && enabled_ == enabled)
-        return;
     drive_ = drive01;
     modelIdx_ = modelIdx;
     enabled_ = enabled;
+    const float targetLive = enabled ? juce::jlimit(0.0f, 1.0f, signalLevel * (1.2f + drive01 * 1.8f)) : 0.0f;
+    liveGlow_ += (targetLive - liveGlow_) * 0.30f;
     repaint();
 }
 
@@ -542,7 +675,7 @@ void TubeGlowDisplay::paint(juce::Graphics& g)
     g.setColour(juce::Colour(0xff0b0f0c));
     g.fillRoundedRectangle(b, 4.0f);
 
-    const float intensity = enabled_ ? (0.32f + 0.68f * drive_) : 0.0f;
+    const float intensity = enabled_ ? juce::jlimit(0.25f, 1.0f, 0.28f + 0.44f * drive_ + 0.38f * liveGlow_) : 0.0f;
     for (int i = 0; i < 3; ++i)
     {
         const float cx = b.getX() + b.getWidth() * (0.24f + 0.26f * static_cast<float>(i));
@@ -552,15 +685,16 @@ void TubeGlowDisplay::paint(juce::Graphics& g)
 
         if (enabled_)
         {
-            juce::ColourGradient halo(Palette::kPhosphor.withAlpha(0.45f * intensity), cx, cy,
-                                      juce::Colours::transparentBlack, cx + tw * 1.4f, cy + tw * 1.4f, true);
+            const float haloScale = 1.0f + 0.25f * liveGlow_;
+            juce::ColourGradient halo(Palette::kPhosphor.withAlpha(0.52f * intensity), cx, cy,
+                                      juce::Colours::transparentBlack, cx + tw * 1.4f * haloScale, cy + tw * 1.4f * haloScale, true);
             g.setGradientFill(halo);
-            g.fillEllipse(cx - tw * 1.5f, cy - th * 0.7f, tw * 3.0f, th * 1.4f);
+            g.fillEllipse(cx - tw * 1.5f * haloScale, cy - th * 0.72f, tw * 3.0f * haloScale, th * 1.44f);
         }
 
         g.setColour(juce::Colour(0xff1e2420).withAlpha(0.85f));
         g.fillRoundedRectangle(cx - tw * 0.5f, cy - th * 0.5f, tw, th, tw * 0.45f);
-        g.setColour(juce::Colour(enabled_ ? 0x50d5f0dc : 0x2068756c));
+        g.setColour(juce::Colour(enabled_ ? 0x55d5f0dc : 0x2068756c));
         g.drawRoundedRectangle(cx - tw * 0.5f, cy - th * 0.5f, tw, th, tw * 0.45f, 0.8f);
 
         g.setColour(enabled_ ? Palette::kPhosphorBright.withAlpha(intensity) : juce::Colour(0xff2c332e));
@@ -572,7 +706,7 @@ void TubeGlowDisplay::paint(juce::Graphics& g)
 }
 
 // ============================================================================
-// EqCurveDisplay (Interactive Draggable Nodes!)
+// EqCurveDisplay (Interactive Draggable Nodes + Live 24-Band Phosphor Spectrum!)
 // ============================================================================
 void EqCurveDisplay::setState(float lowDb, float midDb, float highDb, float hpfHz, float lpfHz, bool enabled)
 {
@@ -582,6 +716,41 @@ void EqCurveDisplay::setState(float lowDb, float midDb, float highDb, float hpfH
     hpfHz_ = hpfHz;
     lpfHz_ = lpfHz;
     enabled_ = enabled;
+    repaint();
+}
+
+void EqCurveDisplay::updateSpectrum(const std::array<float, 512>& audioSamples, double sampleRate)
+{
+    const double sr = std::max(8000.0, sampleRate);
+    // Compute 24 log-spaced Goertzel bins (35 Hz .. 15 kHz) over the latest 256 Hann-windowed samples (UI thread only).
+    constexpr int N = 256;
+    const int offset = static_cast<int>(audioSamples.size()) - N;
+
+    for (size_t bin = 0; bin < kNumSpecBins; ++bin)
+    {
+        const double t = static_cast<double>(bin) / static_cast<double>(kNumSpecBins - 1);
+        const double freq = 35.0 * std::pow(15000.0 / 35.0, t);
+        const double w = 2.0 * std::numbers::pi * freq / sr;
+        const double coeff = 2.0 * std::cos(w);
+
+        double s1 = 0.0;
+        double s2 = 0.0;
+        for (int n = 0; n < N; ++n)
+        {
+            const double win = 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * static_cast<double>(n) / static_cast<double>(N - 1)));
+            const double x = static_cast<double>(audioSamples[static_cast<size_t>(offset + n)]) * win;
+            const double s0 = x + coeff * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        const double power = std::max(0.0, s1 * s1 + s2 * s2 - coeff * s1 * s2);
+        const double mag = std::sqrt(power) / (static_cast<double>(N) * 0.25);
+        const float db = (mag > 1.0e-5) ? static_cast<float>(20.0 * std::log10(mag)) : -72.0f;
+        const float norm = juce::jlimit(0.0f, 1.0f, (db + 54.0f) / 50.0f);
+
+        const float smooth = (norm > specBins_[bin]) ? 0.45f : 0.18f;
+        specBins_[bin] += (norm - specBins_[bin]) * smooth;
+    }
     repaint();
 }
 
@@ -640,6 +809,31 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     }
     g.drawHorizontalLine(static_cast<int>(b.getCentreY()), b.getX() + 3.0f, b.getRight() - 3.0f);
 
+    // Live 24-band dusty phosphor spectrum analyzer softly glowing behind the EQ curve!
+    {
+        const float sx0 = b.getX() + 5.0f;
+        const float sw = b.getWidth() - 10.0f;
+        const float bottomY = b.getBottom() - 3.0f;
+        const float maxH = b.getHeight() - 8.0f;
+        const float barW = sw / static_cast<float>(kNumSpecBins);
+
+        juce::Path specFill;
+        specFill.startNewSubPath(sx0, bottomY);
+        for (size_t i = 0; i < kNumSpecBins; ++i)
+        {
+            const float x = sx0 + (static_cast<float>(i) + 0.5f) * barW;
+            const float h = specBins_[i] * maxH;
+            specFill.lineTo(x, bottomY - h);
+        }
+        specFill.lineTo(sx0 + sw, bottomY);
+        specFill.closeSubPath();
+
+        g.setColour(Palette::kPhosphor.withAlpha(enabled_ ? 0.17f : 0.08f));
+        g.fillPath(specFill);
+        g.setColour(Palette::kPhosphor.withAlpha(enabled_ ? 0.34f : 0.14f));
+        g.strokePath(specFill, juce::PathStrokeType(0.9f));
+    }
+
     juce::Path curve;
     constexpr int pts = 48;
     for (int i = 0; i < pts; ++i)
@@ -669,7 +863,6 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     g.setColour(col);
     g.strokePath(curve, juce::PathStrokeType(1.6f));
 
-    // Draggable nodes for Low / Mid / High
     for (int i = 0; i < 3; ++i)
     {
         const auto p = getNodePos(i);
@@ -679,18 +872,21 @@ void EqCurveDisplay::paint(juce::Graphics& g)
     }
 
     drawCrtScanlines(g, b);
+    drawCrtVignette(g, b, 4.0f);
     g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
     g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
 }
 
 // ============================================================================
-// MovementWaveDisplay
+// MovementWaveDisplay (Modulation Trace + Vinyl/Dust Micro-Sparkles!)
 // ============================================================================
-void MovementWaveDisplay::advance(float wow, float flutter, float drift, bool enabled)
+void MovementWaveDisplay::advance(float wow, float flutter, float drift, float width, float dustSparkle, bool enabled)
 {
     wow_ = wow;
     flutter_ = flutter;
     drift_ = drift;
+    width_ = width;
+    sparkle_ = dustSparkle;
     enabled_ = enabled;
     if (enabled)
     {
@@ -734,7 +930,19 @@ void MovementWaveDisplay::paint(juce::Graphics& g)
     g.setColour(col);
     g.strokePath(wave, juce::PathStrokeType(1.6f));
 
+    // Tasteful dust / vinyl crackle micro-glints when pops fire
+    if (enabled_ && sparkle_ > 0.08f)
+    {
+        const float sx = b.getX() + 10.0f + std::fmod(phase_ * 37.3f, b.getWidth() - 20.0f);
+        const float sy = b.getY() + 10.0f + std::fmod(phase_ * 19.7f, b.getHeight() - 20.0f);
+        const float sr = 1.6f + 2.2f * sparkle_;
+        g.setColour(Palette::kPhosphorBright.withAlpha(juce::jlimit(0.0f, 0.9f, sparkle_)));
+        g.fillEllipse(sx - sr * 0.5f, sy - sr * 0.5f, sr, sr);
+        g.drawLine(sx - sr * 1.4f, sy, sx + sr * 1.4f, sy, 0.7f);
+    }
+
     drawCrtScanlines(g, b);
+    drawCrtVignette(g, b, 4.0f);
     g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
     g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
 }

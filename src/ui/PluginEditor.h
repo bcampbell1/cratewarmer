@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/engine/CratewarmerEngine.h"
 #include "ui/AboutOverlay.h"
 #include "ui/CratewarmerLookAndFeel.h"
 #include "ui/HardwareDisplays.h"
@@ -20,12 +21,10 @@ class CratewarmerAudioProcessor;
  * Dusty phosphor green 1988 drum-sampler UI for CRATEWARMER (by Crates).
  * - Always uppercase "CRATEWARMER" + 3D angled milk crate logo, NO tagline.
  * - All-lowercase Menlo monospace typography across controls, meters, and overlays.
- * - True top-to-bottom signal flow:
- *     6 draggable module bays (left -> right) -> chain bridge -> master / post-chain & metering deck.
- * - Drag any module bay header left/right to reorder the live DSP chain with click-free crossfading.
- * - Clean INIT load (all 6 modules OFF, dimmed clearly) + reset button.
- * - Always-active post-chain global strip with 4 independent stackable FX (ghost/ring/warp/sub),
- *   auto gain, soft clip, and RMS/Peak/Crest CRT telemetry.
+ * - Clean 2-tier signal flow (no redundant middle bar):
+ *     6 draggable module bays (left -> right) -> master / post-chain & metering deck.
+ * - Audio-reactive CRT visuals (live post-sampler waveform, live Tone EQ spectrum,
+ *   breathing vacuum tubes, magnetic tape ribbon, vinyl dust glints, calibrated VU meters).
  */
 class CratewarmerAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                              private juce::Timer
@@ -70,6 +69,8 @@ private:
     void layoutModuleBays();
     [[nodiscard]] int hitTestModuleHeaderSlot(juce::Point<float> pos) const noexcept;
     void updatePresetLabel();
+    void updateStereoModeButton();
+    void cycleVuCalibration();
     void togglePresetBrowser(bool show);
     void toggleAboutOverlay(bool show);
     void timerCallback() override;
@@ -88,8 +89,11 @@ private:
     juce::TextButton slotABtn_{ "a" };
     juce::TextButton slotBBtn_{ "b" };
     juce::TextButton copySlotBtn_{ "a>b" };
+    juce::TextButton scaleBtn_{ "100%" };
+    juce::TextButton aboutBtn_{ "about" };
     juce::ToggleButton bypassBtn_{ "bypass" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt_;
+    int scaleMode_ = 1; // 0=85%, 1=100%, 2=115%
 
     // Master / post-chain global strip (bottom deck):
     // [0] texture, [1..5] warmth, crunch, weight, tone, mix, [6..9] ghost, ring, warp, sub
@@ -99,10 +103,12 @@ private:
 
     ui::VuMeterComponent vuL_{ "l" };
     ui::VuMeterComponent vuR_{ "r" };
+    int vuRefMode_ = 0; // 0=-18 dBFS, 1=-14 dBFS, 2=-12 dBFS
     ui::OutputTelemetryDisplay outputTelemetry_;
     ui::LedBarMeterComponent ledMeter_;
-    juce::ToggleButton autoGainBtn_{ "auto gain" };
-    juce::ToggleButton softClipBtn_{ "soft clip" };
+    juce::ToggleButton autoGainBtn_{ "auto" };
+    juce::ToggleButton softClipBtn_{ "clip" };
+    juce::TextButton stereoModeBtn_{ "stereo" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoGainAtt_;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> softClipAtt_;
     juce::Slider inputTrimSlider_;
@@ -130,14 +136,13 @@ private:
     ComboItem spOutCombo_;
     ComboItem satModelCombo_;
     ComboItem tonePlaceCombo_;
-    ComboItem routingCombo_;
+    ComboItem movNoiseFlavorCombo_;
 
     std::vector<std::unique_ptr<MiniKnob>> moduleKnobs_;
 
-    // Slim signal-bridge bar utility buttons
-    juce::TextButton scaleBtn_{ "100%" };
-    juce::TextButton aboutBtn_{ "about" };
-    int scaleMode_ = 1; // 0=85%, 1=100%, 2=115%
+    // Reusable UI-thread scratch buffers for lock-free audio visualization (zero heap allocations)
+    std::array<float, dsp::CratewarmerEngine::kScopeSize> samplerWaveScratch_{};
+    std::array<float, dsp::CratewarmerEngine::kSpecSize> toneSpecScratch_{};
 
     // Full Preset Browser & About overlays
     std::unique_ptr<ui::PresetBrowserOverlay> presetOverlay_;
@@ -149,7 +154,6 @@ private:
     // Cached panel geometry
     std::array<juce::Rectangle<float>, 6> slotBounds_{};   // indexed by visual slot 0..5
     std::array<juce::Rectangle<float>, 6> moduleBounds_{}; // indexed by module id 0..5
-    juce::Rectangle<float> bridgeBarBounds_;
     juce::Rectangle<float> masterDeckBounds_;
     juce::Rectangle<float> fxDeckBounds_;
 

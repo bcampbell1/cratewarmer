@@ -22,16 +22,21 @@ int nextPowerOfTwo(int v) noexcept
 void MovementModule::prepare(double sampleRate)
 {
     sampleRate_ = std::max(1.0, sampleRate);
-    // Max 45 ms delay buffer (power of two for fast masking, zero callback allocation).
     const int minSamples = static_cast<int>(std::ceil(sampleRate_ * 0.045)) + 16;
     const int bufSize = nextPowerOfTwo(std::max(256, minSamples));
     delayMask_ = bufSize - 1;
 
+    envAttackCoeff_ = std::exp(-1.0 / (sampleRate_ * 0.035));
+    envReleaseCoeff_ = std::exp(-1.0 / (sampleRate_ * 0.320));
+
     for (int ch = 0; ch < kMaxChannels; ++ch)
     {
-        delayBuf_[static_cast<size_t>(ch)].assign(static_cast<size_t>(bufSize), 0.0f);
-        noiseLP_[static_cast<size_t>(ch)].prepare(sampleRate_);
-        noiseLP_[static_cast<size_t>(ch)].setCutoffHz(9500.0);
+        const size_t idx = static_cast<size_t>(ch);
+        delayBuf_[idx].assign(static_cast<size_t>(bufSize), 0.0f);
+        noiseLP_[idx].prepare(sampleRate_);
+        noiseLP_[idx].setCutoffHz(9500.0);
+        crackleHP_[idx].prepare(sampleRate_);
+        crackleHP_[idx].setCutoffHz(1400.0);
     }
 
     wowSmooth_.prepare(sampleRate_, 0.025);
@@ -49,21 +54,27 @@ void MovementModule::reset() noexcept
 {
     for (int ch = 0; ch < kMaxChannels; ++ch)
     {
-        auto& buf = delayBuf_[static_cast<size_t>(ch)];
-        std::fill(buf.begin(), buf.end(), 0.0f);
-        noiseLP_[static_cast<size_t>(ch)].reset();
+        const size_t idx = static_cast<size_t>(ch);
+        std::fill(delayBuf_[idx].begin(), delayBuf_[idx].end(), 0.0f);
+        noiseLP_[idx].reset();
+        crackleHP_[idx].reset();
     }
 
     writePos_ = 0;
     wowPhase_ = 0.0;
     flutterPhaseA_ = 0.0;
     flutterPhaseB_ = 0.0;
+    humPhase_ = 0.0;
     driftState_ = 0.0;
     driftTarget_ = 0.0;
     driftCounter_ = 0;
+    signalEnv_ = 0.0;
     pinkState0_.fill(0.0);
     pinkState1_.fill(0.0);
     pinkState2_.fill(0.0);
+    crackleState_.fill(0.0);
+    sparkleDecay_ = 0.0;
+    dustSparkle_.store(0.0f, std::memory_order_relaxed);
 
     lastSeed_ = params_.seed;
     rngState_ = static_cast<uint64_t>(params_.seed) * 0x9e3779b97f4a7c15ULL + 1ULL;
@@ -83,7 +94,7 @@ void MovementModule::setParams(const MovementParams& params) noexcept
     if (params.seed != lastSeed_)
     {
         lastSeed_ = params.seed;
-        rngState_ = static_cast<uint64_t>(params.seed) * 0x9e3779b97f4a7c15ULL + 1ULL;
+        rngState_ = static_cast<uint64_t>(params_.seed) * 0x9e3779b97f4a7c15ULL + 1ULL;
     }
 
     params_ = params;
@@ -108,7 +119,9 @@ void MovementModule::advanceModulation() noexcept
     flutterPhaseB_ += (8.3 / sampleRate_) * twoPi;
     if (flutterPhaseB_ >= twoPi) flutterPhaseB_ -= twoPi;
 
-    // Slow random drift updated roughly every 350 ms.
+    humPhase_ += (60.0 / sampleRate_) * twoPi;
+    if (humPhase_ >= twoPi) humPhase_ -= twoPi;
+
     if (++driftCounter_ >= static_cast<int>(sampleRate_ * 0.35))
     {
         driftCounter_ = 0;
@@ -116,7 +129,6 @@ void MovementModule::advanceModulation() noexcept
     }
     driftState_ += (driftTarget_ - driftState_) * (1.0 / (sampleRate_ * 1.4));
 
-    // Clock instability jitter ratio fed into SamplerModule.
     const double jitterAmt = static_cast<double>(jitterSmooth_.getCurrentValue());
     if (jitterAmt > 1.0e-5)
     {
@@ -151,7 +163,6 @@ double MovementModule::readCubic(size_t ch, double delaySamples) const noexcept
     const double y2 = at(idx1 + 1);
     const double y3 = at(idx1 + 2);
 
-    // 4-point cubic Hermite interpolation (smooth HF preservation under pitch wobble).
     const double c0 = y1;
     const double c1 = 0.5 * (y2 - y0);
     const double c2 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3;
@@ -174,6 +185,8 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
     if (active <= 1.0e-5f || channelData == nullptr || numChannels <= 0)
     {
         currentJitterRatio_ = 0.0f;
+        sparkleDecay_ = 0.0;
+        dustSparkle_.store(0.0f, std::memory_order_relaxed);
         return;
     }
 
@@ -186,7 +199,19 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
     std::array<double, 2> outFrame{ 0.0, 0.0 };
     std::array<double, 2> dryFrame{ 0.0, 0.0 };
 
+    // Track stereo input envelope for musical noise auto-ducking (breathes with audio, ducks in silence)
+    double frameAbs = 0.0;
+    for (int ch = 0; ch < safeChannels; ++ch)
+    {
+        if (channelData[ch] != nullptr)
+            frameAbs = std::max(frameAbs, std::abs(static_cast<double>(sanitizeSample(channelData[ch][sampleIndex]))));
+    }
+    const double envCoeff = (frameAbs > signalEnv_) ? envAttackCoeff_ : envReleaseCoeff_;
+    signalEnv_ = frameAbs + envCoeff * (signalEnv_ - frameAbs);
+    const double duckScale = 0.24 + 0.76 * std::clamp(signalEnv_ * 6.5, 0.0, 1.0);
+
     const bool modActive = (wow > 1.0e-4f || flutter > 1.0e-4f || drift > 1.0e-4f);
+    double popImpulseThisFrame = 0.0;
 
     for (int ch = 0; ch < safeChannels; ++ch)
     {
@@ -200,8 +225,7 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
         double sig = dryFrame[idx];
         if (modActive)
         {
-            // Keep wow/flutter/drift strictly IN PHASE across L & R like a real tape capstan
-            // so hip-hop samples stay tight in the center (no wide stereo chorus!).
+            // Strictly in-phase across L & R like a real tape capstan (mono-tight center image).
             const double wowVal = std::sin(wowPhase_);
             const double flutterVal = 0.65 * std::sin(flutterPhaseA_)
                                     + 0.35 * std::sin(flutterPhaseB_);
@@ -210,7 +234,7 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
             sig = readCubic(idx, delayMs * 0.001 * sampleRate_);
         }
 
-        // Subtle pink-tilted analog tape noise / sparse micro-dust when NOISE > 0.
+        // Selectable vintage noise floor with signal-following breathing.
         if (noise > 1.0e-4f)
         {
             const double white = static_cast<double>(nextUniformBipolar(rngState_)) * 2.0;
@@ -218,21 +242,66 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
             pinkState1_[idx] = 0.985 * pinkState1_[idx] + white * 0.032;
             pinkState2_[idx] = 0.950 * pinkState2_[idx] + white * 0.048;
             const double pink = (pinkState0_[idx] + pinkState1_[idx] + pinkState2_[idx] + white * 0.08) * 0.5;
-            double dust = 0.0;
-            if (noise > 0.25f)
+
+            crackleState_[idx] *= 0.86;
+            double noiseSample = 0.0;
+
+            switch (params_.noiseFlavor)
             {
-                const float r = nextUniformBipolar(rngState_);
-                if (r > 0.4992f)
-                    dust = static_cast<double>(r - 0.4992f) * 320.0 * static_cast<double>(noise - 0.25f);
+                case NoiseFlavor::TapeHiss:
+                {
+                    noiseSample = noiseLP_[idx].processLowPass(pink * 1.15);
+                    break;
+                }
+                case NoiseFlavor::VinylCrackle:
+                {
+                    const float r = nextUniformBipolar(rngState_);
+                    const float thresh = 0.4994f - noise * 0.0012f;
+                    if (r > thresh)
+                    {
+                        const double pop = static_cast<double>(r - thresh) * 650.0;
+                        const double sign = (nextUniformBipolar(rngState_) >= 0.0f) ? 1.0 : -1.0;
+                        crackleState_[idx] += sign * std::clamp(pop, 0.3, 3.2);
+                        popImpulseThisFrame = std::max(popImpulseThisFrame, std::clamp(pop * 0.45, 0.2, 1.0));
+                    }
+                    const double shapedPop = crackleHP_[idx].processHighPass(crackleState_[idx]);
+                    noiseSample = noiseLP_[idx].processLowPass(pink * 0.35 + shapedPop * 1.65);
+                    break;
+                }
+                case NoiseFlavor::CrateDust:
+                {
+                    const float r = nextUniformBipolar(rngState_);
+                    const float thresh = 0.4986f - noise * 0.0018f;
+                    if (r > thresh)
+                    {
+                        const double pop = static_cast<double>(r - thresh) * 420.0;
+                        const double sign = (nextUniformBipolar(rngState_) >= 0.0f) ? 1.0 : -1.0;
+                        crackleState_[idx] += sign * std::clamp(pop, 0.15, 2.0);
+                        popImpulseThisFrame = std::max(popImpulseThisFrame, std::clamp(pop * 0.35, 0.15, 0.85));
+                    }
+                    const double shapedPop = crackleHP_[idx].processHighPass(crackleState_[idx]);
+                    noiseSample = noiseLP_[idx].processLowPass(pink * 0.82 + shapedPop * 1.15);
+                    break;
+                }
+                case NoiseFlavor::AmpHum:
+                {
+                    const double hum = 0.62 * std::sin(humPhase_)
+                                     + 0.26 * std::sin(humPhase_ * 2.0)
+                                     + 0.12 * std::sin(humPhase_ * 3.0);
+                    noiseSample = hum * 0.85 + noiseLP_[idx].processLowPass(pink * 0.32);
+                    break;
+                }
             }
-            const double hiss = noiseLP_[idx].processLowPass(pink + dust);
-            // Kept tasteful: -60 dB at gentle settings up to ~-28 dB at 100%.
-            const double noiseGain = static_cast<double>(noise) * static_cast<double>(noise) * 0.038;
-            sig += hiss * noiseGain;
+
+            const double noiseGain = static_cast<double>(noise) * static_cast<double>(noise) * 0.042 * duckScale;
+            sig += noiseSample * noiseGain;
         }
 
         outFrame[idx] = sig;
     }
+
+    sparkleDecay_ = std::max(popImpulseThisFrame, sparkleDecay_ * 0.9965);
+    dustSparkle_.store(static_cast<float>(sparkleDecay_), std::memory_order_relaxed);
 
     // Mid/Side stereo width adjustment (width = 0.5 is neutral).
     if (safeChannels == 2)

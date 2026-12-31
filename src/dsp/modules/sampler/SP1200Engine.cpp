@@ -47,13 +47,19 @@ void SP1200Engine::reset() noexcept
 void SP1200Engine::setParams(const SamplerEngineParams& params) noexcept
 {
     params_ = params;
-    const double targetRate = std::clamp(static_cast<double>(params_.sampleRateHz), 2000.0, hostSampleRate_);
+    const double pitchFactor = std::pow(2.0, -static_cast<double>(clampValue(params_.resample, 0.0f, 1.0f)));
+    const double targetRate = std::clamp(static_cast<double>(params_.sampleRateHz) * pitchFactor, 2000.0, hostSampleRate_);
     const double nyquist = 0.5 * targetRate;
-    // alias = 0 => protective gentle pre-LPF near 0.78*Nyquist; alias = 1 => wide open raw crunch
-    const double preCutoff = nyquist * (0.78 + static_cast<double>(clampValue(params_.alias, 0.0f, 1.0f)) * 1.45);
+    const double aliasBoost = static_cast<double>(clampValue(params_.alias, 0.0f, 1.0f))
+                            + static_cast<double>(clampValue(params_.resample, 0.0f, 1.0f)) * 0.45;
+    const double preCutoff = nyquist * (0.78 + std::min(1.5, aliasBoost) * 1.45);
 
     for (int ch = 0; ch < kMaxChannels; ++ch)
+    {
         preAliasFilters_[static_cast<size_t>(ch)].setCutoffHz(preCutoff);
+        staticFilters_[static_cast<size_t>(ch)].setCutoffAndResonance(
+            std::clamp(6800.0 * (0.65 + 0.35 * pitchFactor), 2400.0, 12000.0), 0.08);
+    }
 }
 
 float SP1200Engine::processSample(int channel, float input) noexcept
@@ -65,13 +71,14 @@ float SP1200Engine::processSample(int channel, float input) noexcept
     constexpr double kInputDrive = 1.12;
     const double preSat = std::tanh(static_cast<double>(safeIn) * kInputDrive) / std::tanh(kInputDrive);
 
-    // Optional anti-alias pre-filtering controlled by ALIAS.
+    // Optional anti-alias pre-filtering controlled by ALIAS + RESAMPLE.
     const double preFiltered = preAliasFilters_[ch].processLowPass(preSat);
-    const float preMix = clampValue(params_.alias, 0.0f, 1.0f);
+    const float preMix = clampValue(params_.alias + params_.resample * 0.35f, 0.0f, 1.0f);
     const float conditioned = static_cast<float>(preFiltered + static_cast<double>(preMix) * (preSat - preFiltered));
 
-    // Asynchronous ZOH sample clock (26.04 kHz nominal) + 12-bit linear PCM quantization.
-    const double clockHz = std::clamp(static_cast<double>(params_.sampleRateHz), 2000.0, hostSampleRate_);
+    // Asynchronous ZOH sample clock (26.04 kHz nominal, scaled by 45 rpm pitch-down resample) + 12-bit linear PCM.
+    const double pitchFactor = std::pow(2.0, -static_cast<double>(clampValue(params_.resample, 0.0f, 1.0f)));
+    const double clockHz = std::clamp(static_cast<double>(params_.sampleRateHz) * pitchFactor, 2000.0, hostSampleRate_);
     if (clocks_[ch].tick(clockHz, static_cast<double>(params_.clockJitterRatio)))
     {
         heldSamples_[ch] = quantizeLinear(conditioned, params_.bitDepth, params_.quantMode, rngStates_[ch]);

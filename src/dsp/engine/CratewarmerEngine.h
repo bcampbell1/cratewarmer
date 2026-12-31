@@ -66,6 +66,13 @@ struct MacroParams
     float tone = 0.50f;    // 0.5 = Flat
 };
 
+enum class StereoMode
+{
+    Stereo = 0,
+    BassMono = 1, // High-pass Side channel at 140 Hz (dead-center sub bass)
+    Mono = 2      // Full L+R mono compatibility check
+};
+
 struct MeterSnapshot
 {
     float peakL = 0.0f;
@@ -77,6 +84,9 @@ struct MeterSnapshot
     float grDb = 0.0f;
     float autoGainDb = 0.0f;
     float clipAmount = 0.0f;
+    float satLevel = 0.0f;
+    float tapeLevel = 0.0f;
+    float dustSparkle = 0.0f;
 };
 
 /**
@@ -98,6 +108,7 @@ public:
         bool bypassed = false;
         bool autoGain = true;
         bool softClip = true;
+        StereoMode stereoMode = StereoMode::Stereo;
 
         RoutingConfig routing = RoutingConfig::ClassicConsole;
         std::array<int, 6> customOrder{ 0, 1, 2, 3, 4, 5 };
@@ -121,6 +132,12 @@ public:
     [[nodiscard]] bool isPrepared() const noexcept { return prepared_; }
     [[nodiscard]] float getGainReductionDb() const noexcept { return dynamics_.getGainReductionDb(); }
 
+    static constexpr size_t kScopeSize = 256;
+    static constexpr size_t kSpecSize = 512;
+
+    void copySamplerWaveform(std::array<float, kScopeSize>& out) const noexcept;
+    void copyToneSpectrumBuffer(std::array<float, kSpecSize>& out) const noexcept;
+
     [[nodiscard]] MeterSnapshot getMeters() const noexcept
     {
         return {
@@ -132,7 +149,10 @@ public:
             vuR_.load(std::memory_order_relaxed),
             dynamics_.getGainReductionDb(),
             autoGainDb_.load(std::memory_order_relaxed),
-            clipAmount_.load(std::memory_order_relaxed)
+            clipAmount_.load(std::memory_order_relaxed),
+            satLevel_.load(std::memory_order_relaxed),
+            tapeLevel_.load(std::memory_order_relaxed),
+            movement_.getDustSparkle()
         };
     }
 
@@ -167,6 +187,8 @@ private:
     DynamicsModule dynamics_;
     MovementModule movement_;
     GlobalPostStage globalPost_;
+    TptOnePole sideBassHpf1_;
+    TptOnePole sideBassHpf2_;
 
     Params currentParams_{};
     std::array<int, 6> activeOrder_{ 0, 1, 2, 3, 4, 5 };
@@ -195,6 +217,13 @@ private:
     double wetPowerState_ = 0.0;
     double autoGainLinear_ = 1.0;
     double clipState_ = 0.0;
+    double satEnvState_ = 0.0;
+    double tapeEnvState_ = 0.0;
+
+    std::array<float, kScopeSize> samplerWaveRing_{};
+    std::atomic<uint32_t> samplerWaveWrite_{ 0 };
+    std::array<float, kSpecSize> toneSpecRing_{};
+    std::atomic<uint32_t> toneSpecWrite_{ 0 };
 
     std::atomic<float> peakL_{ 0.0f };
     std::atomic<float> peakR_{ 0.0f };
@@ -204,5 +233,7 @@ private:
     std::atomic<float> vuR_{ 0.0f };
     std::atomic<float> autoGainDb_{ 0.0f };
     std::atomic<float> clipAmount_{ 0.0f };
+    std::atomic<float> satLevel_{ 0.0f };
+    std::atomic<float> tapeLevel_{ 0.0f };
 };
 } // namespace cratewarmer::dsp

@@ -22,6 +22,7 @@ struct SamplerEngineParams
     float sampleRateHz = 26040.0f;
     float recon = 0.65f; // 0 = raw ZOH edge, 1 = full analog reconstruction filter
     float alias = 0.50f; // 0 = anti-aliased/cleaner, 1 = open raw aliasing/grit
+    float resample = 0.0f; // 0 = 1x nominal, 1 = 45 rpm pitched-down (-12 st) clock foldover artifact
     QuantizationMode quantMode = QuantizationMode::Classic;
     Sp1200OutputMode spOutMode = Sp1200OutputMode::Out1_2_DynamicSSM2044;
     float clockJitterRatio = 0.0f; // Hook for Module 06 (Movement)

@@ -11,7 +11,7 @@ namespace cratewarmer
 namespace
 {
 constexpr int kBaseWidth = 1080;
-constexpr int kBaseHeight = 610;
+constexpr int kBaseHeight = 572;
 
 constexpr const char* kModuleTitles[6] = {
     "tape", "sampler", "saturation", "tone", "dynamics", "movement"
@@ -47,7 +47,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
 
     // Top bar preset browser & utility buttons
     for (auto* b : { &prevPresetBtn_, &nextPresetBtn_, &savePresetBtn_, &dupPresetBtn_,
-                     &resetBtn_, &slotABtn_, &slotBBtn_, &copySlotBtn_, &scaleBtn_, &aboutBtn_ })
+                     &resetBtn_, &slotABtn_, &slotBBtn_, &copySlotBtn_, &scaleBtn_, &aboutBtn_, &stereoModeBtn_ })
     {
         b->setColour(juce::TextButton::buttonColourId, ui::Palette::kPanelRecessed);
         b->setColour(juce::TextButton::textColourOffId, ui::Palette::kIvory);
@@ -108,6 +108,16 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     slotABtn_.setToggleState(!processor_.isSlotBActive(), juce::dontSendNotification);
     slotBBtn_.setToggleState(processor_.isSlotBActive(), juce::dontSendNotification);
 
+    scaleBtn_.onClick = [this] {
+        scaleMode_ = (scaleMode_ + 1) % 3;
+        const float factor = (scaleMode_ == 0) ? 0.85f : (scaleMode_ == 2 ? 1.15f : 1.0f);
+        scaleBtn_.setButtonText(scaleMode_ == 0 ? "85%" : (scaleMode_ == 2 ? "115%" : "100%"));
+        setScaleFactor(factor);
+    };
+    aboutBtn_.onClick = [this] {
+        toggleAboutOverlay(!aboutOverlay_->isVisible());
+    };
+
     bypassAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, params::kBypass, bypassBtn_);
     addAndMakeVisible(bypassBtn_);
 
@@ -120,6 +130,8 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     slotABtn_.setTooltip("switches to comparison slot a.");
     slotBBtn_.setTooltip("switches to comparison slot b.");
     copySlotBtn_.setTooltip("copies the active a/b slot settings into the other slot.");
+    scaleBtn_.setTooltip("cycles the plugin window scale (85%, 100%, 115%).");
+    aboutBtn_.setTooltip("opens about CRATEWARMER (credits, build info, and github link).");
     bypassBtn_.setTooltip("smoothly bypasses all processing for dry/wet comparison.");
 
     // Master / post-chain global strip (bottom deck, always active even with all 6 modules off)
@@ -163,9 +175,11 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
         addAndMakeVisible(*topLabels_[i]);
     }
 
-    // Dual analog VU meters + CRT telemetry + RMS/Peak LED bar + auto gain / soft clip
-    vuL_.setTooltip("left channel output vu meter (-20 to +3 db).");
-    vuR_.setTooltip("right channel output vu meter (-20 to +3 db).");
+    // Studio-calibrated VU meters + CRT telemetry + RMS/Peak LED bar + auto / clip / stereo mode
+    vuL_.setTooltip("left studio vu meter (calibrated 0 vu = -18 dbfs). click either vu to cycle -18 / -14 / -12 db ref.");
+    vuR_.setTooltip("right studio vu meter (calibrated 0 vu = -18 dbfs). click either vu to cycle -18 / -14 / -12 db ref.");
+    vuL_.onCalibrationClicked = [this] { cycleVuCalibration(); };
+    vuR_.onCalibrationClicked = [this] { cycleVuCalibration(); };
     outputTelemetry_.setTooltip("live output peak (hold), rms loudness, crest factor (punch), and auto gain / soft clip status. click to reset peak hold.");
     ledMeter_.setTooltip("stereo rms (solid bar) + peak (translucent cap) + peak hold tick + clip led. click to reset peak hold.");
     outputTelemetry_.onResetClicked = [this] { ledMeter_.resetHold(); };
@@ -183,6 +197,18 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     softClipAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, params::kSoftClip, softClipBtn_);
     addAndMakeVisible(autoGainBtn_);
     addAndMakeVisible(softClipBtn_);
+
+    stereoModeBtn_.setTooltip("cycles master stereo mode: stereo -> bass mono (<140 hz centered) -> full mono check.");
+    stereoModeBtn_.onClick = [this] {
+        if (auto* p = processor_.getAPVTS().getParameter(params::kStereoMode))
+        {
+            const int cur = juce::jlimit(0, 2, static_cast<int>(std::lround(p->convertFrom0to1(p->getValue()))));
+            const int next = (cur + 1) % 3;
+            p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(next)));
+            updateStereoModeButton();
+        }
+    };
+    updateStereoModeButton();
 
     configureKnobBehavior(inputTrimSlider_, true);
     configureKnobBehavior(outputGainSlider_, true);
@@ -212,20 +238,20 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     moduleLeds_[3] = makePowerLed(params::kToneEnabled);
     moduleLeds_[4] = makePowerLed(params::kDynEnabled);
     moduleLeds_[5] = makePowerLed(params::kMovEnabled);
-    moduleLeds_[0].button->setTooltip("turns the tape module on or off.");
-    moduleLeds_[1].button->setTooltip("turns the sampler module on or off.");
-    moduleLeds_[2].button->setTooltip("turns the saturation module on or off.");
-    moduleLeds_[3].button->setTooltip("turns the tone eq & filter module on or off.");
-    moduleLeds_[4].button->setTooltip("turns the dynamics compressor module on or off.");
-    moduleLeds_[5].button->setTooltip("turns the movement wow/flutter/drift module on or off.");
+    moduleLeds_[0].button->setTooltip("turns the tape module on or off. drag the header title to reorder.");
+    moduleLeds_[1].button->setTooltip("turns the sampler module on or off. drag the header title to reorder.");
+    moduleLeds_[2].button->setTooltip("turns the saturation module on or off. drag the header title to reorder.");
+    moduleLeds_[3].button->setTooltip("turns the tone eq & filter module on or off. drag the header title to reorder.");
+    moduleLeds_[4].button->setTooltip("turns the dynamics compressor module on or off. drag the header title to reorder.");
+    moduleLeds_[5].button->setTooltip("turns the movement wow/flutter/drift module on or off. drag the header title to reorder.");
 
-    // Module micro-displays
-    tapeReelDisplay_.setTooltip("tape transport status and reel speed animation.");
-    samplerLcdDisplay_.setTooltip("shows the active sampler engine, bit depth, and sample rate.");
-    tubeGlowDisplay_.setTooltip("visualizes saturation drive level for the selected analog stage.");
-    eqCurveDisplay_.setTooltip("interactive eq curve - drag the low, mid, or high nodes vertically to adjust gain.");
+    // Module micro-displays (all audio-reactive!)
+    tapeReelDisplay_.setTooltip("spinning reels, magnetic tape ribbon, and drive-reactive tape head.");
+    samplerLcdDisplay_.setTooltip("live post-sampler waveform crt showing active engine, bit depth, and resample crunch.");
+    tubeGlowDisplay_.setTooltip("audio-reactive vacuum tube filaments pulsing with saturation drive and transients.");
+    eqCurveDisplay_.setTooltip("live phosphor spectrum + interactive eq curve - drag the low, mid, or high nodes vertically.");
     grMeter_.setTooltip("shows real-time gain reduction from the dynamics compressor (0 to 20 db).");
-    movementWaveDisplay_.setTooltip("visualizes combined wow, flutter, and pitch drift modulation.");
+    movementWaveDisplay_.setTooltip("visualizes wow, flutter, drift modulation, and vinyl/dust micro-sparkles.");
     addAndMakeVisible(tapeReelDisplay_);
     addAndMakeVisible(samplerLcdDisplay_);
     addAndMakeVisible(tubeGlowDisplay_);
@@ -250,10 +276,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     spOutCombo_ = makeCombo(params::kSp1200OutMode, { "out 1-2", "out 3-6", "out 7-8" });
     satModelCombo_ = makeCombo(params::kSatModel, { "tube", "transformer", "transistor", "console" });
     tonePlaceCombo_ = makeCombo(params::kTonePlacement, { "pre", "post", "split" });
-    routingCombo_ = makeCombo(params::kRouting, {
-        "classic console", "sampler first", "warm bus glue",
-        "analog punch", "lo-fi tape print", "clean color", "custom"
-    });
+    movNoiseFlavorCombo_ = makeCombo(params::kMovNoiseFlavor, { "tape hiss", "vinyl crackle", "crate dust", "amp hum" });
 
     tapePersCombo_.box->setTooltip("selects tape machine voicing: clean studio, warm vintage, or thick saturated tape.");
     tapeSpeedCombo_.box->setTooltip("sets tape speed (7.5 ips has stronger low bump and softer highs; 30 ips is cleaner).");
@@ -262,7 +285,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     spOutCombo_.box->setTooltip("sp-1200 output path: out 1-2 (ssm2044 filter), out 3-6 (static lpf), or out 7-8 (raw).");
     satModelCombo_.box->setTooltip("selects analog saturation character: tube, transformer, transistor, or console.");
     tonePlaceCombo_.box->setTooltip("places the tone filters pre-chain, post-chain, or split across the chain.");
-    routingCombo_.box->setTooltip("selects a curated signal-chain preset, or drag any module header above to create a custom order.");
+    movNoiseFlavorCombo_.box->setTooltip("selects vintage noise texture (breathes with audio and ducks softly during silence).");
 
     // Module knobs (all lowercase)
     // tape [0..6]
@@ -274,20 +297,21 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     makeKnob(params::kTapeComp, "comp").slider->setTooltip("adds smooth magnetic tape transient rounding and compression.");
     makeKnob(params::kTapeMix, "mix").slider->setTooltip("parallel dry/wet blend for the tape module.");
 
-    // sampler [7..10]
+    // sampler [7..11]
     makeKnob(params::kSamplerBitDepth, "bits", true).slider->setTooltip("sets converter bit depth (lower bits add crunch, noise floor, and grit).");
     makeKnob(params::kSamplerRateHz, "rate", true).slider->setTooltip("sets internal sampling rate (lower rates narrow bandwidth and add aliasing).");
     makeKnob(params::kSamplerRecon, "recon").slider->setTooltip("controls the analog reconstruction filter smoothness (lower = rawer ringing).");
     makeKnob(params::kSamplerAlias, "alias").slider->setTooltip("blends in authentic clock aliasing and foldover shimmer.");
+    makeKnob(params::kSamplerResample, "resmpl").slider->setTooltip("45 rpm pitch-down artifact: thickens clock foldover & filter crunch without changing track pitch.");
 
-    // saturation [11..15]
+    // saturation [12..16]
     makeKnob(params::kSatDrive, "drive").slider->setTooltip("drives the selected analog saturation stage harder.");
     makeKnob(params::kSatCharacter, "char").slider->setTooltip("shapes tone and harmonic bite specific to the selected circuit model.");
     makeKnob(params::kSatEven, "even").slider->setTooltip("boosts even-order harmonics for warm, syrupy, tubey thickness.");
     makeKnob(params::kSatOdd, "odd").slider->setTooltip("boosts odd-order harmonics for punch, grit, and aggressive edge.");
     makeKnob(params::kSatMix, "mix").slider->setTooltip("parallel dry/wet blend for the saturation module.");
 
-    // tone [16..22]
+    // tone [17..23]
     makeKnob(params::kToneLowDb, "low").slider->setTooltip("low-band shelving eq gain (-12 to +12 db).");
     makeKnob(params::kToneMidDb, "mid").slider->setTooltip("mid-band peaking eq gain (-12 to +12 db).");
     makeKnob(params::kToneHighDb, "high").slider->setTooltip("high-band shelving eq gain (-12 to +12 db).");
@@ -296,34 +320,21 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     makeKnob(params::kToneLowEmph, "lo emph").slider->setTooltip("adds extra resonant low-frequency vintage weight.");
     makeKnob(params::kToneHfSoften, "hf soft").slider->setTooltip("gently rounds off harsh digital highs without sounding muffled.");
 
-    // dynamics [23..27]
+    // dynamics [24..28]
     makeKnob(params::kDynComp, "comp").slider->setTooltip("increases compression depth and punchy transient glue.");
     makeKnob(params::kDynAttackMs, "attack", true).slider->setTooltip("how fast compression catches transients (slower lets drums snap).");
     makeKnob(params::kDynReleaseMs, "release", true).slider->setTooltip("how fast compression recovers between hits.");
     makeKnob(params::kDynDensity, "density").slider->setTooltip("adds soft upward body and thick harmonic glue.");
     makeKnob(params::kDynMix, "mix").slider->setTooltip("parallel dry/wet blend for new york-style drum compression.");
 
-    // movement [28..34]
+    // movement [29..35]
     makeKnob(params::kMovWow, "wow").slider->setTooltip("slow, nostalgic turntable/tape pitch drift (kept mono-tight by default).");
-    makeKnob(params::kMovFlutter, "flutter").slider->setTooltip("faster mechanical tape capstan pitch wobble.");
+    makeKnob(params::kMovFlutter, "flut").slider->setTooltip("faster mechanical tape capstan pitch wobble.");
     makeKnob(params::kMovDrift, "drift").slider->setTooltip("subtle, irregular slow analog pitch wandering.");
-    makeKnob(params::kMovNoise, "noise").slider->setTooltip("blends in subtle vinyl/tape floor hiss and atmosphere.");
+    makeKnob(params::kMovNoise, "noise").slider->setTooltip("blends in the selected vintage noise texture with signal-following auto-ducking.");
     makeKnob(params::kMovClockInstab, "jitter").slider->setTooltip("adds subtle clock instability to the sampler engine when active.");
     makeKnob(params::kMovWidth, "width").slider->setTooltip("stereo image width (0.50 keeps wobble mono-tight for hip-hop samples).");
     makeKnob(params::kMovSeed, "seed", true).slider->setTooltip("changes the repeatable randomization pattern for drift and jitter.");
-
-    // Bridge bar utility buttons
-    scaleBtn_.setTooltip("cycles the plugin window scale (85%, 100%, 115%).");
-    aboutBtn_.setTooltip("opens about CRATEWARMER (credits, build info, and github link).");
-    scaleBtn_.onClick = [this] {
-        scaleMode_ = (scaleMode_ + 1) % 3;
-        const float factor = (scaleMode_ == 0) ? 0.85f : (scaleMode_ == 2 ? 1.15f : 1.0f);
-        scaleBtn_.setButtonText(scaleMode_ == 0 ? "85%" : (scaleMode_ == 2 ? "115%" : "100%"));
-        setScaleFactor(factor);
-    };
-    aboutBtn_.onClick = [this] {
-        toggleAboutOverlay(!aboutOverlay_->isVisible());
-    };
 
     // Preset Browser Overlay (hidden initially)
     presetOverlay_ = std::make_unique<ui::PresetBrowserOverlay>(processor_.getPresetManager());
@@ -411,6 +422,35 @@ void CratewarmerAudioProcessorEditor::updatePresetLabel()
 {
     processor_.syncCustomOrderFromTree();
     presetDisplayBtn_.setButtonText(processor_.getPresetManager().getCurrentName().toLowerCase());
+}
+
+void CratewarmerAudioProcessorEditor::updateStereoModeButton()
+{
+    const int mode = juce::jlimit(
+        0, 2, static_cast<int>(std::lround(processor_.getAPVTS().getRawParameterValue(params::kStereoMode)->load())));
+    if (mode == 0)
+    {
+        stereoModeBtn_.setButtonText("stereo");
+        stereoModeBtn_.setToggleState(false, juce::dontSendNotification);
+    }
+    else if (mode == 1)
+    {
+        stereoModeBtn_.setButtonText("bass m");
+        stereoModeBtn_.setToggleState(true, juce::dontSendNotification);
+    }
+    else
+    {
+        stereoModeBtn_.setButtonText("mono");
+        stereoModeBtn_.setToggleState(true, juce::dontSendNotification);
+    }
+}
+
+void CratewarmerAudioProcessorEditor::cycleVuCalibration()
+{
+    vuRefMode_ = (vuRefMode_ + 1) % 3;
+    const float refDb = (vuRefMode_ == 0) ? -18.0f : (vuRefMode_ == 1 ? -14.0f : -12.0f);
+    vuL_.setReferenceDb(refDb);
+    vuR_.setReferenceDb(refDb);
 }
 
 void CratewarmerAudioProcessorEditor::togglePresetBrowser(bool show)
@@ -523,8 +563,9 @@ void CratewarmerAudioProcessorEditor::mouseUp(const juce::MouseEvent&)
 void CratewarmerAudioProcessorEditor::timerCallback()
 {
     const auto meters = processor_.getMeters();
-    vuL_.setLevel(meters.vuL);
-    vuR_.setLevel(meters.vuR);
+    // Feed true RMS into studio-calibrated VU meters so normal DAW tracks (-24..-12 dBFS) dance accurately!
+    vuL_.setLevel(meters.rmsL);
+    vuR_.setLevel(meters.rmsR);
     ledMeter_.setLevels(meters.peakL, meters.peakR, meters.rmsL, meters.rmsR, meters.clipAmount);
 
     const auto& apvts = processor_.getAPVTS();
@@ -536,8 +577,8 @@ void CratewarmerAudioProcessorEditor::timerCallback()
                                   meters.clipAmount,
                                   autoGainOn,
                                   softClipOn);
+    updateStereoModeButton();
 
-    // Sync visual module column order if changed via chain dropdown, preset load, A/B, or DAW automation.
     if (!dragActive_)
     {
         const auto liveOrder = processor_.getModuleOrder();
@@ -565,7 +606,6 @@ void CratewarmerAudioProcessorEditor::timerCallback()
         repaint();
     }
 
-    // Visual alpha dimming on inactive module controls for instant glanceable clarity.
     auto setGroupAlpha = [&](size_t first, size_t count, bool on) {
         const float a = on ? 1.0f : 0.42f;
         for (size_t i = first; i < first + count && i < moduleKnobs_.size(); ++i)
@@ -575,28 +615,38 @@ void CratewarmerAudioProcessorEditor::timerCallback()
         }
     };
     setGroupAlpha(0, 7, moduleEnabledState_[0]);
-    setGroupAlpha(7, 4, moduleEnabledState_[1]);
-    setGroupAlpha(11, 5, moduleEnabledState_[2]);
-    setGroupAlpha(16, 7, moduleEnabledState_[3]);
-    setGroupAlpha(23, 5, moduleEnabledState_[4]);
-    setGroupAlpha(28, 7, moduleEnabledState_[5]);
+    setGroupAlpha(7, 5, moduleEnabledState_[1]);
+    setGroupAlpha(12, 5, moduleEnabledState_[2]);
+    setGroupAlpha(17, 7, moduleEnabledState_[3]);
+    setGroupAlpha(24, 5, moduleEnabledState_[4]);
+    setGroupAlpha(29, 7, moduleEnabledState_[5]);
 
     const int tapeSpeedIdx = static_cast<int>(std::lround(apvts.getRawParameterValue(params::kTapeSpeed)->load()));
     const float reelSpeed = (tapeSpeedIdx == 0) ? 0.65f : (tapeSpeedIdx == 2 ? 1.65f : 1.0f);
-    tapeReelDisplay_.advance(meters.peakL + meters.peakR > 0.004f, reelSpeed, moduleEnabledState_[0]);
+    tapeReelDisplay_.advance(meters.peakL + meters.peakR > 0.004f,
+                             reelSpeed,
+                             meters.tapeLevel,
+                             apvts.getRawParameterValue(params::kTapeDrive)->load(),
+                             moduleEnabledState_[0]);
 
+    processor_.copySamplerWaveform(samplerWaveScratch_);
     const int smplIdx = juce::jlimit(0, 2, static_cast<int>(std::lround(apvts.getRawParameterValue(params::kSamplerModel)->load())));
     const char* smplNames[] = { "sp-1200", "mpc60", "s950" };
     samplerLcdDisplay_.setState(smplNames[smplIdx],
                                 apvts.getRawParameterValue(params::kSamplerBitDepth)->load(),
                                 apvts.getRawParameterValue(params::kSamplerRateHz)->load() / 1000.0f,
-                                moduleEnabledState_[1]);
+                                apvts.getRawParameterValue(params::kSamplerResample)->load(),
+                                moduleEnabledState_[1],
+                                samplerWaveScratch_);
     spOutCombo_.box->setEnabled(smplIdx == 0);
 
     tubeGlowDisplay_.setState(apvts.getRawParameterValue(params::kSatDrive)->load(),
                               static_cast<int>(std::lround(apvts.getRawParameterValue(params::kSatModel)->load())),
+                              meters.satLevel,
                               moduleEnabledState_[2]);
 
+    processor_.copyToneSpectrumBuffer(toneSpecScratch_);
+    eqCurveDisplay_.updateSpectrum(toneSpecScratch_, std::max(8000.0, processor_.getSampleRate()));
     eqCurveDisplay_.setState(apvts.getRawParameterValue(params::kToneLowDb)->load(),
                              apvts.getRawParameterValue(params::kToneMidDb)->load(),
                              apvts.getRawParameterValue(params::kToneHighDb)->load(),
@@ -609,6 +659,8 @@ void CratewarmerAudioProcessorEditor::timerCallback()
     movementWaveDisplay_.advance(apvts.getRawParameterValue(params::kMovWow)->load(),
                                  apvts.getRawParameterValue(params::kMovFlutter)->load(),
                                  apvts.getRawParameterValue(params::kMovDrift)->load(),
+                                 apvts.getRawParameterValue(params::kMovWidth)->load(),
+                                 meters.dustSparkle,
                                  moduleEnabledState_[5]);
 }
 
@@ -621,10 +673,10 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
     ui::drawHardwarePanel(g, topBar, 5.0f, false, &steelTexture_, false, false);
 
     // 3D angled slatted milk crate icon + ALWAYS UPPERCASE CRATEWARMER (no tagline!)
-    ui::drawMilkCrateLogo(g, { 22.0f, 12.0f, 36.0f, 36.0f });
+    ui::drawMilkCrateLogo(g, { 20.0f, 12.0f, 36.0f, 36.0f });
     g.setColour(ui::Palette::kIvory);
-    g.setFont(ui::makeRetroFont(22.0f, true));
-    g.drawText("CRATEWARMER", 66, 15, 230, 30, juce::Justification::centredLeft, false);
+    g.setFont(ui::makeRetroFont(21.5f, true));
+    g.drawText("CRATEWARMER", 62, 15, 200, 30, juce::Justification::centredLeft, false);
 
     // 2. 6 Draggable Module bays arranged left -> right in live signal order
     for (size_t slot = 0; slot < 6; ++slot)
@@ -651,7 +703,7 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
                              mb.getX() + 10.0f,
                              mb.getRight() - 10.0f);
 
-        // Signal-flow arrow in the gap directly between adjacent module bays
+        // Clean signal-flow arrows in the gap between adjacent module bays
         if (slot < 5)
         {
             const int nextMod = displayedOrder_[slot + 1];
@@ -667,30 +719,7 @@ void CratewarmerAudioProcessorEditor::paint(juce::Graphics& g)
         }
     }
 
-    // 3. Slim signal-flow bridge bar between the 6 module bays and the master / post-chain deck
-    ui::drawHardwarePanel(g, bridgeBarBounds_, 5.0f, false, &steelTexture_, false, false);
-    g.setColour(ui::Palette::kIvoryMuted);
-    g.setFont(ui::makeRetroFont(9.5f, true));
-    g.drawText("chain", 22, static_cast<int>(bridgeBarBounds_.getY()) + 6, 46, 22, juce::Justification::centredLeft, false);
-
-    // Center visual signal bridge cue pointing downward into the master stage
-    const float bridgeY = bridgeBarBounds_.getCentreY();
-    g.setColour(ui::Palette::kPhosphorDim.withAlpha(0.45f));
-    g.drawHorizontalLine(static_cast<int>(bridgeY), 238.0f, 338.0f);
-    g.drawHorizontalLine(static_cast<int>(bridgeY), 836.0f, 938.0f);
-
-    g.setColour(ui::Palette::kPhosphor);
-    g.setFont(ui::makeRetroFont(9.0f, true));
-    g.drawText("drag module headers to reorder   |   feeds into master (post-chain)",
-               344, static_cast<int>(bridgeBarBounds_.getY()) + 5, 486, 24,
-               juce::Justification::centred, false);
-
-    // Downward phosphor arrows bridging visually into master deck
-    g.setColour(ui::Palette::kPhosphor.withAlpha(0.85f));
-    g.drawArrow(juce::Line<float>(342.0f, bridgeY - 5.0f, 342.0f, bridgeBarBounds_.getBottom() + 4.0f), 1.3f, 5.0f, 4.5f);
-    g.drawArrow(juce::Line<float>(832.0f, bridgeY - 5.0f, 832.0f, bridgeBarBounds_.getBottom() + 4.0f), 1.3f, 5.0f, 4.5f);
-
-    // 4. Master / post-chain & metering deck (bottom — unmistakable post-chain position!)
+    // 3. Master / post-chain & metering deck directly below the 6 module bays
     ui::drawHardwarePanel(g, masterDeckBounds_, 6.0f, true, &steelTexture_, false, true);
 
     // Always-active master stage header tag
@@ -742,14 +771,12 @@ void CratewarmerAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
     if (!dragActive_ || dragSourceSlot_ < 0 || dragTargetSlot_ < 0)
         return;
 
-    // Highlight dragged source module bay
     const auto& srcBounds = slotBounds_[static_cast<size_t>(dragSourceSlot_)];
     g.setColour(ui::Palette::kPhosphor.withAlpha(0.10f));
     g.fillRoundedRectangle(srcBounds, 6.0f);
     g.setColour(ui::Palette::kPhosphor.withAlpha(0.75f));
     g.drawRoundedRectangle(srcBounds.reduced(0.5f), 6.0f, 1.6f);
 
-    // Glowing phosphor vertical drop-insertion line at the landing edge
     if (dragTargetSlot_ != dragSourceSlot_)
     {
         float insertX = 0.0f;
@@ -765,7 +792,6 @@ void CratewarmerAudioProcessorEditor::paintOverChildren(juce::Graphics& g)
         g.fillRect(insertX - 1.2f, srcBounds.getY() - 2.0f, 2.4f, srcBounds.getHeight() + 4.0f);
     }
 
-    // Floating ghost pill tracking cursor horizontally along module headers
     const int modId = displayedOrder_[static_cast<size_t>(dragSourceSlot_)];
     const float pillW = 128.0f;
     const float pillH = 26.0f;
@@ -805,7 +831,7 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
     const int dispY = modY + 36;
     const int dispH = 58;
 
-    // 0 — tape
+    // 0 — tape [0..6]
     {
         const int x = colX(0) + 10;
         tapeReelDisplay_.setBounds(x, dispY, innerW, dispH);
@@ -822,7 +848,7 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
         placeKnob(*moduleKnobs_[6], x + 48, dispY + 239, 52, 54); // mix
     }
 
-    // 1 — sampler
+    // 1 — sampler [7..11]
     {
         const int x = colX(1) + 10;
         samplerLcdDisplay_.setBounds(x, dispY, innerW, dispH);
@@ -831,136 +857,136 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
         placeKnob(*moduleKnobs_[7], x + 2, dispY + 94, 68, 66);   // bits
         placeKnob(*moduleKnobs_[8], x + 78, dispY + 94, 68, 66);  // rate
 
-        placeKnob(*moduleKnobs_[9], x + 6, dispY + 168, 62, 58);  // recon
-        placeKnob(*moduleKnobs_[10], x + 80, dispY + 168, 62, 58);// alias
+        placeKnob(*moduleKnobs_[9], x, dispY + 168, 46, 58);      // recon
+        placeKnob(*moduleKnobs_[10], x + 51, dispY + 168, 46, 58);// alias
+        placeKnob(*moduleKnobs_[11], x + 102, dispY + 168, 46, 58);// resmpl (45 rpm pitch-down)
 
         samplerQuantCombo_.box->setBounds(x, dispY + 238, innerW, 22);
         spOutCombo_.box->setBounds(x, dispY + 266, innerW, 22);
     }
 
-    // 2 — saturation
+    // 2 — saturation [12..16]
     {
         const int x = colX(2) + 10;
         tubeGlowDisplay_.setBounds(x, dispY, innerW, dispH);
         satModelCombo_.box->setBounds(x, dispY + 64, innerW, 22);
 
-        placeKnob(*moduleKnobs_[11], x + 6, dispY + 104, 62, 66);  // drive
-        placeKnob(*moduleKnobs_[12], x + 80, dispY + 104, 62, 66); // char
+        placeKnob(*moduleKnobs_[12], x + 6, dispY + 104, 62, 66);  // drive
+        placeKnob(*moduleKnobs_[13], x + 80, dispY + 104, 62, 66); // char
 
-        placeKnob(*moduleKnobs_[13], x, dispY + 190, 46, 62);      // even
-        placeKnob(*moduleKnobs_[14], x + 51, dispY + 190, 46, 62); // odd
-        placeKnob(*moduleKnobs_[15], x + 102, dispY + 190, 46, 62);// mix
+        placeKnob(*moduleKnobs_[14], x, dispY + 190, 46, 62);      // even
+        placeKnob(*moduleKnobs_[15], x + 51, dispY + 190, 46, 62); // odd
+        placeKnob(*moduleKnobs_[16], x + 102, dispY + 190, 46, 62);// mix
     }
 
-    // 3 — tone
+    // 3 — tone [17..23]
     {
         const int x = colX(3) + 10;
         eqCurveDisplay_.setBounds(x, dispY, innerW, dispH);
         tonePlaceCombo_.box->setBounds(x, dispY + 64, innerW, 22);
 
-        placeKnob(*moduleKnobs_[16], x, dispY + 94, 46, 60);       // low
-        placeKnob(*moduleKnobs_[17], x + 51, dispY + 94, 46, 60);  // mid
-        placeKnob(*moduleKnobs_[18], x + 102, dispY + 94, 46, 60); // high
+        placeKnob(*moduleKnobs_[17], x, dispY + 94, 46, 60);       // low
+        placeKnob(*moduleKnobs_[18], x + 51, dispY + 94, 46, 60);  // mid
+        placeKnob(*moduleKnobs_[19], x + 102, dispY + 94, 46, 60); // high
 
-        placeKnob(*moduleKnobs_[19], x + 2, dispY + 164, 68, 62);  // hpf
-        placeKnob(*moduleKnobs_[20], x + 78, dispY + 164, 68, 62); // lpf
+        placeKnob(*moduleKnobs_[20], x + 2, dispY + 164, 68, 62);  // hpf
+        placeKnob(*moduleKnobs_[21], x + 78, dispY + 164, 68, 62); // lpf
 
-        placeKnob(*moduleKnobs_[21], x + 8, dispY + 234, 60, 56);  // lo emph
-        placeKnob(*moduleKnobs_[22], x + 80, dispY + 234, 60, 56); // hf soft
+        placeKnob(*moduleKnobs_[22], x + 8, dispY + 234, 60, 56);  // lo emph
+        placeKnob(*moduleKnobs_[23], x + 80, dispY + 234, 60, 56); // hf soft
     }
 
-    // 4 — dynamics
+    // 4 — dynamics [24..28]
     {
         const int x = colX(4) + 10;
         grMeter_.setBounds(x, dispY, innerW, dispH + 8);
 
-        placeKnob(*moduleKnobs_[23], x + 43, dispY + 78, 62, 62);  // comp
-        placeKnob(*moduleKnobs_[24], x + 2, dispY + 148, 68, 64);  // attack
-        placeKnob(*moduleKnobs_[25], x + 78, dispY + 148, 68, 64); // release
-        placeKnob(*moduleKnobs_[26], x + 8, dispY + 224, 60, 60);  // density
-        placeKnob(*moduleKnobs_[27], x + 80, dispY + 224, 60, 60); // mix
+        placeKnob(*moduleKnobs_[24], x + 43, dispY + 78, 62, 62);  // comp
+        placeKnob(*moduleKnobs_[25], x + 2, dispY + 148, 68, 64);  // attack
+        placeKnob(*moduleKnobs_[26], x + 78, dispY + 148, 68, 64); // release
+        placeKnob(*moduleKnobs_[27], x + 8, dispY + 224, 60, 60);  // density
+        placeKnob(*moduleKnobs_[28], x + 80, dispY + 224, 60, 60); // mix
     }
 
-    // 5 — movement
+    // 5 — movement [29..35] + vintage noise flavor selector
     {
         const int x = colX(5) + 10;
         movementWaveDisplay_.setBounds(x, dispY, innerW, dispH);
+        movNoiseFlavorCombo_.box->setBounds(x, dispY + 64, innerW, 21);
 
-        placeKnob(*moduleKnobs_[28], x + 6, dispY + 70, 62, 60);   // wow
-        placeKnob(*moduleKnobs_[29], x + 80, dispY + 70, 62, 60);  // flutter
-        placeKnob(*moduleKnobs_[30], x + 6, dispY + 138, 62, 60);  // drift
-        placeKnob(*moduleKnobs_[31], x + 80, dispY + 138, 62, 60); // noise
-        placeKnob(*moduleKnobs_[32], x, dispY + 210, 46, 62);      // jitter
-        placeKnob(*moduleKnobs_[33], x + 51, dispY + 210, 46, 62); // width
-        placeKnob(*moduleKnobs_[34], x + 98, dispY + 210, 52, 68); // seed
+        placeKnob(*moduleKnobs_[29], x, dispY + 92, 46, 56);       // wow
+        placeKnob(*moduleKnobs_[30], x + 51, dispY + 92, 46, 56);  // flut
+        placeKnob(*moduleKnobs_[31], x + 102, dispY + 92, 46, 56); // drift
+
+        placeKnob(*moduleKnobs_[32], x + 6, dispY + 156, 62, 58);  // noise
+        placeKnob(*moduleKnobs_[33], x + 80, dispY + 156, 62, 58); // jitter
+
+        placeKnob(*moduleKnobs_[34], x + 6, dispY + 220, 62, 60);  // width
+        placeKnob(*moduleKnobs_[35], x + 78, dispY + 220, 68, 68); // seed
     }
 }
 
 void CratewarmerAudioProcessorEditor::resized()
 {
-    // 1. Top utility bar
-    prevPresetBtn_.setBounds(342, 17, 26, 26);
-    presetDisplayBtn_.setBounds(372, 17, 238, 26);
-    nextPresetBtn_.setBounds(614, 17, 26, 26);
-    savePresetBtn_.setBounds(650, 17, 48, 26);
-    dupPresetBtn_.setBounds(702, 17, 42, 26);
-    resetBtn_.setBounds(748, 17, 54, 26);
+    // 1. Top utility bar (includes 100% scale & about cleanly — no redundant middle bar!)
+    prevPresetBtn_.setBounds(278, 17, 24, 26);
+    presetDisplayBtn_.setBounds(305, 17, 224, 26);
+    nextPresetBtn_.setBounds(532, 17, 24, 26);
+    savePresetBtn_.setBounds(564, 17, 46, 26);
+    dupPresetBtn_.setBounds(613, 17, 40, 26);
+    resetBtn_.setBounds(656, 17, 52, 26);
 
-    slotABtn_.setBounds(838, 17, 28, 26);
-    slotBBtn_.setBounds(868, 17, 28, 26);
-    copySlotBtn_.setBounds(900, 17, 38, 26);
-    bypassBtn_.setBounds(970, 17, 88, 26);
+    slotABtn_.setBounds(722, 17, 26, 26);
+    slotBBtn_.setBounds(750, 17, 26, 26);
+    copySlotBtn_.setBounds(779, 17, 38, 26);
+
+    scaleBtn_.setBounds(832, 17, 48, 26);
+    aboutBtn_.setBounds(884, 17, 54, 26);
+    bypassBtn_.setBounds(954, 17, 104, 26);
 
     // 2. 6 Draggable Module bays
     layoutModuleBays();
 
-    // 3. Slim signal-flow bridge bar
-    bridgeBarBounds_ = { 10.0f, 404.0f, static_cast<float>(getWidth() - 20), 34.0f };
-    routingCombo_.box->setBounds(72, 409, 154, 24);
-    scaleBtn_.setBounds(getWidth() - 126, 409, 50, 24);
-    aboutBtn_.setBounds(getWidth() - 70, 409, 52, 24);
+    // 3. Master / post-chain & output metering deck (directly below the 6 module bays)
+    masterDeckBounds_ = { 10.0f, 406.0f, static_cast<float>(getWidth() - 20), 158.0f };
 
-    // 4. Master / post-chain & output metering deck (bottom)
-    masterDeckBounds_ = { 10.0f, 444.0f, static_cast<float>(getWidth() - 20), 158.0f };
+    topSliders_[0]->setBounds(34, 438, 94, 94);
+    topLabels_[0]->setBounds(34, 536, 94, 13);
 
-    topSliders_[0]->setBounds(34, 476, 94, 94);
-    topLabels_[0]->setBounds(34, 574, 94, 13);
-
-    // Top row inside master deck: 5 core post-chain controls (warmth, crunch, weight, tone, mix)
     const int coreStartX = 160;
     const int coreStep = 104;
     for (size_t i = 0; i < 5; ++i)
     {
         const int cx = coreStartX + static_cast<int>(i) * coreStep + 48;
-        topSliders_[i + 1]->setBounds(cx - 30, 454, 60, 50);
-        topLabels_[i + 1]->setBounds(cx - 36, 504, 72, 12);
+        topSliders_[i + 1]->setBounds(cx - 30, 416, 60, 50);
+        topLabels_[i + 1]->setBounds(cx - 36, 466, 72, 12);
     }
 
-    // Bottom row inside master deck: dedicated fx sub-bay (ghost, ring, warp, sub)
-    fxDeckBounds_ = { 156.0f, 522.0f, 520.0f, 70.0f };
+    fxDeckBounds_ = { 156.0f, 484.0f, 520.0f, 70.0f };
     const int fxStartX = 202;
     const int fxStep = 117;
     for (size_t i = 0; i < 4; ++i)
     {
         const int cx = fxStartX + static_cast<int>(i) * fxStep + 56;
-        topSliders_[i + 6]->setBounds(cx - 30, 526, 60, 48);
-        topLabels_[i + 6]->setBounds(cx - 36, 574, 72, 12);
+        topSliders_[i + 6]->setBounds(cx - 30, 488, 60, 48);
+        topLabels_[i + 6]->setBounds(cx - 36, 536, 72, 12);
     }
 
-    // Output metering & headroom deck (right side of master deck)
-    vuL_.setBounds(690, 456, 112, 74);
-    vuR_.setBounds(810, 456, 112, 74);
-    outputTelemetry_.setBounds(690, 534, 232, 32);
-    autoGainBtn_.setBounds(690, 571, 112, 21);
-    softClipBtn_.setBounds(810, 571, 112, 21);
+    // Studio metering, headroom & mono/bass-mono deck
+    vuL_.setBounds(690, 418, 112, 74);
+    vuR_.setBounds(810, 418, 112, 74);
+    outputTelemetry_.setBounds(690, 496, 232, 32);
+    autoGainBtn_.setBounds(690, 533, 74, 21);
+    softClipBtn_.setBounds(769, 533, 74, 21);
+    stereoModeBtn_.setBounds(848, 533, 74, 21);
 
-    inputTrimLabel_.setBounds(932, 456, 68, 11);
-    inputTrimSlider_.setBounds(932, 467, 68, 52);
+    inputTrimLabel_.setBounds(932, 418, 68, 11);
+    inputTrimSlider_.setBounds(932, 429, 68, 52);
 
-    outputGainLabel_.setBounds(932, 526, 68, 11);
-    outputGainSlider_.setBounds(932, 537, 68, 52);
+    outputGainLabel_.setBounds(932, 488, 68, 11);
+    outputGainSlider_.setBounds(932, 499, 68, 52);
 
-    ledMeter_.setBounds(1008, 456, 48, 136);
+    ledMeter_.setBounds(1008, 418, 48, 136);
 
     if (presetOverlay_)
         presetOverlay_->setBounds(getLocalBounds());

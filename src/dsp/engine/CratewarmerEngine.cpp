@@ -43,6 +43,10 @@ void CratewarmerEngine::prepare(double sampleRate, int maxBlockSize, int maxChan
     dynamics_.prepare(sampleRate_);
     movement_.prepare(sampleRate_);
     globalPost_.prepare(sampleRate_);
+    sideBassHpf1_.prepare(sampleRate_);
+    sideBassHpf2_.prepare(sampleRate_);
+    sideBassHpf1_.setCutoffHz(140.0);
+    sideBassHpf2_.setCutoffHz(140.0);
 
     prepared_ = true;
     reset();
@@ -71,6 +75,12 @@ void CratewarmerEngine::reset() noexcept
     inPowerState_ = wetPowerState_ = 0.0;
     autoGainLinear_ = 1.0;
     clipState_ = 0.0;
+    satEnvState_ = 0.0;
+    tapeEnvState_ = 0.0;
+    samplerWaveRing_.fill(0.0f);
+    toneSpecRing_.fill(0.0f);
+    samplerWaveWrite_.store(0U, std::memory_order_relaxed);
+    toneSpecWrite_.store(0U, std::memory_order_relaxed);
     peakL_.store(0.0f, std::memory_order_relaxed);
     peakR_.store(0.0f, std::memory_order_relaxed);
     rmsL_.store(0.0f, std::memory_order_relaxed);
@@ -79,6 +89,8 @@ void CratewarmerEngine::reset() noexcept
     vuR_.store(0.0f, std::memory_order_relaxed);
     autoGainDb_.store(0.0f, std::memory_order_relaxed);
     clipAmount_.store(0.0f, std::memory_order_relaxed);
+    satLevel_.store(0.0f, std::memory_order_relaxed);
+    tapeLevel_.store(0.0f, std::memory_order_relaxed);
 
     tape_.reset();
     sampler_.reset();
@@ -87,6 +99,8 @@ void CratewarmerEngine::reset() noexcept
     dynamics_.reset();
     movement_.reset();
     globalPost_.reset();
+    sideBassHpf1_.reset();
+    sideBassHpf2_.reset();
 }
 
 void CratewarmerEngine::setParams(const Params& params) noexcept
@@ -136,25 +150,62 @@ void CratewarmerEngine::setParams(const Params& params) noexcept
     globalPost_.setParams(post);
 }
 
+void CratewarmerEngine::copySamplerWaveform(std::array<float, kScopeSize>& out) const noexcept
+{
+    const uint32_t w = samplerWaveWrite_.load(std::memory_order_relaxed);
+    for (size_t i = 0; i < kScopeSize; ++i)
+        out[i] = samplerWaveRing_[(w + i) & (kScopeSize - 1)];
+}
+
+void CratewarmerEngine::copyToneSpectrumBuffer(std::array<float, kSpecSize>& out) const noexcept
+{
+    const uint32_t w = toneSpecWrite_.load(std::memory_order_relaxed);
+    for (size_t i = 0; i < kSpecSize; ++i)
+        out[i] = toneSpecRing_[(w + i) & (kSpecSize - 1)];
+}
+
 void CratewarmerEngine::processSlot(ModuleSlot slot, std::array<float, 2>& frame, int numChannels) noexcept
 {
     switch (slot)
     {
         case ModuleSlot::Tape:
+        {
+            double peak = 0.0;
             for (int ch = 0; ch < numChannels; ++ch)
-                frame[static_cast<size_t>(ch)] = tape_.processSample(ch, frame[static_cast<size_t>(ch)]);
+            {
+                const float out = tape_.processSample(ch, frame[static_cast<size_t>(ch)]);
+                frame[static_cast<size_t>(ch)] = out;
+                peak = std::max(peak, std::abs(static_cast<double>(out)));
+            }
+            tapeEnvState_ = std::max(peak, tapeEnvState_ * peakDecayCoeff_);
             break;
+        }
         case ModuleSlot::Sampler:
+        {
             sampler_.setClockJitterRatio(currentParams_.movement.enabled
                                              ? movement_.getClockJitterRatio()
                                              : 0.0f);
             for (int ch = 0; ch < numChannels; ++ch)
                 frame[static_cast<size_t>(ch)] = sampler_.processSample(ch, frame[static_cast<size_t>(ch)]);
+
+            const float mono = (numChannels == 2) ? 0.5f * (frame[0] + frame[1]) : frame[0];
+            const uint32_t w = samplerWaveWrite_.load(std::memory_order_relaxed);
+            samplerWaveRing_[w & (kScopeSize - 1)] = mono;
+            samplerWaveWrite_.store(w + 1U, std::memory_order_relaxed);
             break;
+        }
         case ModuleSlot::Saturation:
+        {
+            double peak = 0.0;
             for (int ch = 0; ch < numChannels; ++ch)
-                frame[static_cast<size_t>(ch)] = saturation_.processSample(ch, frame[static_cast<size_t>(ch)]);
+            {
+                const float out = saturation_.processSample(ch, frame[static_cast<size_t>(ch)]);
+                frame[static_cast<size_t>(ch)] = out;
+                peak = std::max(peak, std::abs(static_cast<double>(out)));
+            }
+            satEnvState_ = std::max(peak, satEnvState_ * peakDecayCoeff_);
             break;
+        }
         case ModuleSlot::Tone:
             for (int ch = 0; ch < numChannels; ++ch)
             {
@@ -280,6 +331,33 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
                                       ? static_cast<float>(autoGainLinear_)
                                       : 1.0f;
 
+        // Master stereo monitoring / bass-mono (< 140 Hz) stage (after auto-gain so mono check is honest!).
+        std::array<double, 2> outBlended{ 0.0, 0.0 };
+        for (int ch = 0; ch < channelsToProcess; ++ch)
+        {
+            const size_t idx = static_cast<size_t>(ch);
+            const float dry = drySamples[idx];
+            const float wet = sanitizeSample(wetSamples[idx]) * effectiveAutoGain * routeFade;
+            outBlended[idx] = static_cast<double>(dry + mix * (wet - dry)) * static_cast<double>(outGain);
+        }
+        if (channelsToProcess == 2)
+        {
+            if (currentParams_.stereoMode == StereoMode::Mono)
+            {
+                const double mono = 0.5 * (outBlended[0] + outBlended[1]);
+                outBlended[0] = mono;
+                outBlended[1] = mono;
+            }
+            else if (currentParams_.stereoMode == StereoMode::BassMono)
+            {
+                const double mid = 0.5 * (outBlended[0] + outBlended[1]);
+                const double side = 0.5 * (outBlended[0] - outBlended[1]);
+                const double sideHp = sideBassHpf2_.processHighPass(sideBassHpf1_.processHighPass(side));
+                outBlended[0] = mid + sideHp;
+                outBlended[1] = mid - sideHp;
+            }
+        }
+
         double sampleClip = 0.0;
         for (int ch = 0; ch < channelsToProcess; ++ch)
         {
@@ -287,8 +365,7 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
                 continue;
             const size_t idx = static_cast<size_t>(ch);
             const float dry = drySamples[idx];
-            const float wet = sanitizeSample(wetSamples[idx]) * effectiveAutoGain * routeFade;
-            double blended = static_cast<double>(dry + mix * (wet - dry)) * static_cast<double>(outGain);
+            double blended = outBlended[idx];
 
             // Analog-style output soft-clipper: 100% transparent below -2.0 dBFS, smooth ceiling at -0.3 dBFS.
             if (currentParams_.softClip)
@@ -318,6 +395,14 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
 
         clipState_ = std::max(sampleClip, clipState_ * clipDecayCoeff_);
 
+        // Capture final mono sample into lock-free spectrum ring buffer for live Tone CRT spectrum.
+        const float specMono = (channelsToProcess == 2)
+                             ? 0.5f * (channelData[0][sample] + channelData[1][sample])
+                             : channelData[0][sample];
+        const uint32_t sw = toneSpecWrite_.load(std::memory_order_relaxed);
+        toneSpecRing_[sw & (kSpecSize - 1)] = specMono;
+        toneSpecWrite_.store(sw + 1U, std::memory_order_relaxed);
+
         if (channelsToProcess == 1)
         {
             peakStateR_ = peakStateL_;
@@ -337,5 +422,7 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
                      : 0.0f;
     autoGainDb_.store(agDb, std::memory_order_relaxed);
     clipAmount_.store(static_cast<float>(clipState_), std::memory_order_relaxed);
+    satLevel_.store(static_cast<float>(satEnvState_), std::memory_order_relaxed);
+    tapeLevel_.store(static_cast<float>(tapeEnvState_), std::memory_order_relaxed);
 }
 } // namespace cratewarmer::dsp
