@@ -461,6 +461,15 @@ void ChonkboxAudioProcessor::setStateInformation(const void* data, int sizeInByt
 
     const auto restored = juce::ValueTree::fromXml(*xmlState);
     if (restored.isValid())
+    {
         apvts_.replaceState(restored);
+        // Sync discrete boolean parameters explicitly so VST3's host-side
+        // controller cache reflects exact 0.0 / 1.0 values after state recall.
+        for (auto* param : getParameters())
+        {
+            if (auto* boolParam = dynamic_cast<juce::AudioParameterBool*>(param))
+                boolParam->setValueNotifyingHost(boolParam->get() ? 1.0f : 0.0f);
+        }
+    }
 }
 } // namespace chonkbox
