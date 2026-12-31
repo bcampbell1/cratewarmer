@@ -174,24 +174,4 @@ private:
     float drift_ = 0.0f;
     bool enabled_ = false;
 };
-
-/**
- * Interactive full-width routing flowchart mirroring live module ON/OFF states.
- * Clicking any module block toggles that module ON/OFF directly!
- */
-class RoutingFlowDisplay final : public juce::Component, public juce::SettableTooltipClient
-{
-public:
-    void setState(int routingIdx, const std::array<bool, 6>& moduleEnabled);
-    std::function<void(int moduleIdx)> onModuleClicked;
-
-    void paint(juce::Graphics& g) override;
-    void mouseDown(const juce::MouseEvent& e) override;
-
-private:
-    int routingIdx_ = 0;
-    std::array<bool, 6> moduleEnabled_{};
-    std::array<juce::Rectangle<float>, 6> chipBounds_{};
-    std::array<int, 6> chipOrder_{ 0, 1, 2, 3, 4, 5 };
-};
 } // namespace cratewarmer::ui

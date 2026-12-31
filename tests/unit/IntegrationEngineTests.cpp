@@ -284,6 +284,50 @@ TEST_CASE("Auto-Gain and Output Soft-Clipper prevent clipping under heavy stacke
     REQUIRE(meters.autoGainDb < -0.5f);
 }
 
+TEST_CASE("Custom drag-to-reorder module chain affects DSP and round-trips through state & A/B slots", "[integration][routing]")
+{
+    cratewarmer::CratewarmerAudioProcessor src;
+    const std::array<int, 6> custom{ 5, 4, 3, 2, 1, 0 };
+    src.setCustomModuleOrder(custom);
+    REQUIRE(src.getModuleOrder() == custom);
+
+    // Save & restore full processor state
+    juce::MemoryBlock state;
+    src.getStateInformation(state);
+
+    cratewarmer::CratewarmerAudioProcessor dst;
+    dst.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    REQUIRE(dst.getModuleOrder() == custom);
+
+    // Verify A/B slot switching preserves independent custom orders
+    dst.selectSlotB();
+    const std::array<int, 6> customB{ 2, 0, 5, 1, 4, 3 };
+    dst.setCustomModuleOrder(customB);
+    REQUIRE(dst.getModuleOrder() == customB);
+    dst.selectSlotA();
+    REQUIRE(dst.getModuleOrder() == custom);
+    dst.selectSlotB();
+    REQUIRE(dst.getModuleOrder() == customB);
+
+    // Verify DSP engine custom order differs from default Classic Console order
+    CratewarmerEngine::Params base;
+    base.tape.enabled = true;
+    base.tape.drive = 0.6f;
+    base.sampler.enabled = true;
+    base.sampler.engine.sampleRateHz = 16000.0f;
+    base.sampler.engine.alias = 0.8f;
+    base.tone.enabled = true;
+    base.tone.lowDb = 5.0f;
+    base.tone.highDb = -4.0f;
+    base.routing = RoutingConfig::ClassicConsole;
+    const auto rDefault = renderEngine(base);
+
+    base.routing = RoutingConfig::Custom;
+    base.customOrder = custom;
+    const auto rCustom = renderEngine(base);
+    REQUIRE(rmsDiff(rDefault, rCustom) > 0.005);
+}
+
 TEST_CASE("All 12 rebuilt factory presets load cleanly and process finite audio", "[integration][presets]")
 {
     cratewarmer::CratewarmerAudioProcessor processor;

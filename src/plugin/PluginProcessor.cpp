@@ -11,7 +11,34 @@ namespace cratewarmer
 namespace
 {
 constexpr int kMaxSupportedChannels = 2;
-constexpr int kStateSchemaVersion = 8;
+constexpr int kStateSchemaVersion = 9;
+constexpr const char* kCustomOrderProp = "customRoutingOrder";
+
+juce::String encodeOrder(const std::array<int, 6>& order)
+{
+    juce::String s;
+    for (size_t i = 0; i < 6; ++i)
+    {
+        if (i > 0) s += ",";
+        s += juce::String(order[i]);
+    }
+    return s;
+}
+
+bool decodeOrder(const juce::String& text, std::array<int, 6>& outOrder)
+{
+    juce::StringArray tokens;
+    tokens.addTokens(text, ",", "");
+    if (tokens.size() != 6)
+        return false;
+    std::array<int, 6> parsed{};
+    for (int i = 0; i < 6; ++i)
+        parsed[static_cast<size_t>(i)] = tokens[i].trim().getIntValue();
+    if (!dsp::isValidModuleOrder(parsed))
+        return false;
+    outOrder = parsed;
+    return true;
+}
 } // namespace
 
 CratewarmerAudioProcessor::CratewarmerAudioProcessor()
@@ -142,7 +169,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
             "Warm Bus Glue",
             "Analog Punch",
             "Lo-Fi Tape Print",
-            "Clean Color"
+            "Clean Color",
+            "Custom"
         },
         0));
     layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kAutoGain, 1 }, "Auto Gain", true));
@@ -305,7 +333,9 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
     p.mix = loadParam(mixParam_, 1.0f);
     p.bypassed = loadParam(bypassParam_, 0.0f) >= 0.5f;
     p.routing = static_cast<dsp::RoutingConfig>(
-        juce::jlimit(0, 5, static_cast<int>(std::lround(loadParam(routingParam_, 0.0f)))));
+        juce::jlimit(0, 6, static_cast<int>(std::lround(loadParam(routingParam_, 0.0f)))));
+    for (size_t i = 0; i < 6; ++i)
+        p.customOrder[i] = customOrder_[i].load(std::memory_order_relaxed);
     p.autoGain = loadParam(autoGainParam_, 1.0f) >= 0.5f;
     p.softClip = loadParam(softClipParam_, 1.0f) >= 0.5f;
 
@@ -418,11 +448,61 @@ int CratewarmerAudioProcessor::getCurrentProgram()
 void CratewarmerAudioProcessor::setCurrentProgram(int index)
 {
     presetManager_.loadPreset(juce::jlimit(0, getNumPrograms() - 1, index));
+    syncCustomOrderFromTree();
 }
 
 const juce::String CratewarmerAudioProcessor::getProgramName(int index)
 {
     return presetManager_.getPresetName(index);
+}
+
+std::array<int, 6> CratewarmerAudioProcessor::getModuleOrder() const noexcept
+{
+    const int routeIdx = juce::jlimit(0, 6, static_cast<int>(std::lround(loadParam(routingParam_, 0.0f))));
+    if (routeIdx < 6)
+        return dsp::getPresetRoutingOrder(static_cast<dsp::RoutingConfig>(routeIdx));
+
+    std::array<int, 6> out{};
+    for (size_t i = 0; i < 6; ++i)
+        out[i] = customOrder_[i].load(std::memory_order_relaxed);
+    return dsp::isValidModuleOrder(out) ? out : dsp::getPresetRoutingOrder(dsp::RoutingConfig::ClassicConsole);
+}
+
+void CratewarmerAudioProcessor::setCustomModuleOrder(const std::array<int, 6>& newOrder)
+{
+    if (!dsp::isValidModuleOrder(newOrder))
+        return;
+
+    for (size_t i = 0; i < 6; ++i)
+        customOrder_[i].store(newOrder[i], std::memory_order_relaxed);
+    apvts_.state.setProperty(kCustomOrderProp, encodeOrder(newOrder), nullptr);
+
+    // If the dragged order matches one of the 6 curated presets, select that preset cleanly;
+    // otherwise select Custom (index 6).
+    int targetRouteIdx = 6;
+    for (int i = 0; i < 6; ++i)
+    {
+        if (newOrder == dsp::getPresetRoutingOrder(static_cast<dsp::RoutingConfig>(i)))
+        {
+            targetRouteIdx = i;
+            break;
+        }
+    }
+    if (auto* p = apvts_.getParameter(params::kRouting))
+        p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(targetRouteIdx)));
+}
+
+void CratewarmerAudioProcessor::syncCustomOrderFromTree() noexcept
+{
+    if (apvts_.state.hasProperty(kCustomOrderProp))
+    {
+        std::array<int, 6> parsed{};
+        if (decodeOrder(apvts_.state.getProperty(kCustomOrderProp).toString(), parsed))
+        {
+            for (size_t i = 0; i < 6; ++i)
+                customOrder_[i].store(parsed[i], std::memory_order_relaxed);
+        }
+    }
 }
 
 void CratewarmerAudioProcessor::selectSlotA()
@@ -432,7 +512,10 @@ void CratewarmerAudioProcessor::selectSlotA()
     slotBState_ = apvts_.copyState();
     slotBActive_ = false;
     if (slotAState_.isValid())
+    {
         apvts_.replaceState(slotAState_.createCopy());
+        syncCustomOrderFromTree();
+    }
 }
 
 void CratewarmerAudioProcessor::selectSlotB()
@@ -442,7 +525,10 @@ void CratewarmerAudioProcessor::selectSlotB()
     slotAState_ = apvts_.copyState();
     slotBActive_ = true;
     if (slotBState_.isValid())
+    {
         apvts_.replaceState(slotBState_.createCopy());
+        syncCustomOrderFromTree();
+    }
 }
 
 void CratewarmerAudioProcessor::copyActiveSlotToOther()
@@ -458,6 +544,10 @@ void CratewarmerAudioProcessor::getStateInformation(juce::MemoryBlock& destData)
 {
     auto state = apvts_.copyState();
     state.setProperty("schemaVersion", kStateSchemaVersion, nullptr);
+    std::array<int, 6> cur{};
+    for (size_t i = 0; i < 6; ++i)
+        cur[i] = customOrder_[i].load(std::memory_order_relaxed);
+    state.setProperty(kCustomOrderProp, encodeOrder(cur), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary(*xml, destData);
 }
@@ -478,6 +568,7 @@ void CratewarmerAudioProcessor::setStateInformation(const void* data, int sizeIn
     if (restored.isValid())
     {
         apvts_.replaceState(restored);
+        syncCustomOrderFromTree();
         // Sync discrete boolean parameters explicitly so VST3's host-side
         // controller cache reflects exact 0.0 / 1.0 values after state recall.
         for (auto* param : getParameters())

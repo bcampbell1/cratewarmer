@@ -15,7 +15,7 @@ AboutOverlay::AboutOverlay()
 
     githubLink_.setFont(makeRetroFont(11.0f, true), false, juce::Justification::centred);
     githubLink_.setColour(juce::HyperlinkButton::textColourId, Palette::kPhosphorBright);
-    githubLink_.setTooltip("Opens the CRATEWARMER GitHub repository in your browser.");
+    githubLink_.setTooltip("opens the CRATEWARMER github repository in your browser.");
     addAndMakeVisible(githubLink_);
 
     closeBtn_.setColour(juce::TextButton::buttonColourId, Palette::kPanelRecessed);
@@ -73,7 +73,7 @@ void AboutOverlay::paint(juce::Graphics& g)
 
     g.setColour(Palette::kPhosphor);
     g.setFont(makeRetroFont(9.5f, true));
-    g.drawText("BY CRATES  |  v0.1.0", dx + 68, dy + 42, 240, 14, juce::Justification::centredLeft, false);
+    g.drawText("by crates  |  v0.2.0", dx + 68, dy + 42, 240, 14, juce::Justification::centredLeft, false);
 
     g.setColour(Palette::kPhosphorDim.withAlpha(0.55f));
     g.drawHorizontalLine(dy + 64, dialogBounds_.getX() + 18.0f, dialogBounds_.getRight() - 18.0f);
@@ -95,12 +95,12 @@ void AboutOverlay::paint(juce::Graphics& g)
         const char* value;
     };
     static constexpr InfoRow kRows[] = {
-        { "BUILT BY",   "Crates" },
-        { "BUILT WITH", "Google Antigravity" },
-        { "MODELS",     "Gemini Helium & Gemini 4 Neon" },
-        { "BUILT ON",   "December 30, 2026" },
-        { "ENGINE",     "C++20 / JUCE 8 / CMake (0-sample latency)" },
-        { "FORMATS",    "macOS VST3 & AU  |  Windows VST3  |  Linux VST3 & LV2" }
+        { "built by",   "crates" },
+        { "built with", "google antigravity" },
+        { "models",     "gemini helium & gemini 4 neon" },
+        { "built on",   "december 30, 2026" },
+        { "engine",     "c++20 / juce 8 / cmake (0-sample latency)" },
+        { "formats",    "macos vst3 & au  |  windows vst3  |  linux vst3 & lv2" }
     };
 
     const int cx = static_cast<int>(crtBounds_.getX()) + 16;
@@ -130,14 +130,14 @@ void AboutOverlay::paint(juce::Graphics& g)
     g.setColour(Palette::kIvoryMuted);
     g.setFont(makeRetroFont(9.4f, false));
     g.drawFittedText(
-        "Built by Crates with Google Antigravity (Gemini Helium & Gemini 4 Neon) in December 2026. "
-        "Hover any knob or display for help; double-click to reset; Shift-drag for fine tuning.",
+        "built by crates with google antigravity (gemini helium & gemini 4 neon) in december 2026. "
+        "drag any module header left or right to reorder the signal chain; hover any control for help.",
         cx, ry + 14, cw, 34, juce::Justification::centredLeft, 3);
 
     // GitHub label above hyperlink
     g.setColour(Palette::kIvoryMuted);
     g.setFont(makeRetroFont(9.2f, true));
-    g.drawText("GITHUB REPOSITORY", dx + 22, static_cast<int>(crtBounds_.getBottom()) + 12,
+    g.drawText("github repository", dx + 22, static_cast<int>(crtBounds_.getBottom()) + 12,
                dw - 44, 14, juce::Justification::centred, false);
 }
 

@@ -55,6 +55,11 @@ public:
     void copyActiveSlotToOther();
     [[nodiscard]] bool isSlotBActive() const noexcept { return slotBActive_; }
 
+    // Signal chain module order (curated presets 0..5 or drag-and-drop Custom = 6)
+    [[nodiscard]] std::array<int, 6> getModuleOrder() const noexcept;
+    void setCustomModuleOrder(const std::array<int, 6>& newOrder);
+    void syncCustomOrderFromTree() noexcept;
+
     [[nodiscard]] float getGainReductionDb() const noexcept { return engine_.getGainReductionDb(); }
     [[nodiscard]] dsp::MeterSnapshot getMeters() const noexcept { return engine_.getMeters(); }
 
@@ -148,6 +153,8 @@ private:
 
     dsp::CratewarmerEngine engine_;
     PresetManager presetManager_;
+
+    std::array<std::atomic<int>, 6> customOrder_{ { 0, 1, 2, 3, 4, 5 } };
 
     juce::ValueTree slotAState_;
     juce::ValueTree slotBState_;

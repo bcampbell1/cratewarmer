@@ -1,6 +1,6 @@
 # CRATEWARMER
 
-Cross-platform audio effect plugin (**macOS** VST3 / AUv2 / Standalone, **Windows** VST3 / Standalone, **Linux** VST3 / LV2 / Standalone) by **Crates**, built with C++20, JUCE 8, and CMake. Designed for hip-hop production, vintage sampling, analog coloration, and sample flipping in Ableton Live and other DAWs.
+Cross-platform audio effect plugin (macOS VST3 / AUv2 / Standalone, Windows VST3 / Standalone, Linux VST3 / LV2 / Standalone) by Crates, built with C++20, JUCE 8, and CMake. Designed for sampler emulation and coloration effects.
 
 - **Formats:** VST3 (macOS / Windows / Linux), AUv2 (macOS), LV2 (Linux), Standalone
 - **macOS Architecture:** Universal Binary (`arm64;x86_64` — native Apple Silicon, Rosetta, and Intel Macs, macOS 13.0+)
@@ -31,10 +31,11 @@ Runs after the 6 modules even when every module is turned `OFF`:
   - **SUB** — Continuous `-1` octave dark vinyl sub-ghost
 
 ### Workflow & Interface
-- Dusty phosphor green matte gunmetal hardware UI with monospace typography and 3D milk crate icon
-- Starts clean on **`INIT - Clean`** with a one-click **`RESET`** button
-- Full **Preset Browser** overlay with categories, live search, and 12 built-in gain-staged presets (plus user preset save/duplicate/delete)
-- **A / B** comparison slots, **6 curated signal routings** (click any block in the bottom routing bar to toggle modules ON/OFF)
+- Dusty phosphor green matte gunmetal hardware UI with all-lowercase Menlo monospace typography (`CRATEWARMER` brand mark uppercase) and 3D milk crate icon
+- **Top-to-bottom signal flow** — drag any of the 6 module bay headers left/right to reorder the live signal chain directly (or pick from 6 curated presets in the `chain` bridge bar), feeding visually straight down into the always-active **master / post-chain** stage
+- Starts clean on **`init - clean`** with a one-click **`reset`** button
+- Full **Preset Browser** overlay with categories, live search, and 12 built-in gain-staged presets (plus user preset save/duplicate/delete), plus hardware CRT **About** window
+- **A / B** comparison slots (preserving custom drag-and-drop module order per slot)
 - Hover **helper tooltips** on every control; drag for live numeric value popups; double-click to reset; Shift-drag for fine control
 - Dual analog VU meters, **RMS + Peak + Peak-Hold** stereo LED meter with CLIP latch, live CRT output telemetry (`PEAK`, `RMS`, `CREST`, `AUTO GAIN`), **`AUTO GAIN`** loudness matching, **`SOFT CLIP`** analog output ceiling, Input/Output trim, and UI scale toggle (`85%` / `100%` / `115%`)
 
@@ -43,7 +44,7 @@ Runs after the 6 modules even when every module is turned `OFF`:
 Download the release `.zip` for your OS from the [Releases](https://github.com/bcampbell1/cratewarmer/releases) page.
 
 ### macOS (Universal `arm64` + `x86_64`)
-1. Unzip `CRATEWARMER-v0.1.0-macOS-Universal.zip`.
+1. Unzip `CRATEWARMER-v0.2.0-macOS-Universal.zip`.
 2. Copy the bundles into your system plugin folders:
    - `CRATEWARMER.vst3` → `/Library/Audio/Plug-Ins/VST3/`
    - `CRATEWARMER.component` → `/Library/Audio/Plug-Ins/Components/`
@@ -56,7 +57,7 @@ Download the release `.zip` for your OS from the [Releases](https://github.com/b
 5. Load **Crates → CRATEWARMER** (AUv2 or VST3).
 
 ### Windows (64-bit)
-1. Unzip `CRATEWARMER-v0.1.0-Windows-x64.zip`.
+1. Unzip `CRATEWARMER-v0.2.0-Windows-x64.zip`.
 2. Copy `CRATEWARMER.vst3` into:
    ```text
    C:\Program Files\Common Files\VST3\
@@ -65,7 +66,7 @@ Download the release `.zip` for your OS from the [Releases](https://github.com/b
    *(You can also run `CRATEWARMER.exe` directly as a standalone app.)*
 
 ### Linux (64-bit)
-1. Unzip `CRATEWARMER-v0.1.0-Linux-x64.zip`.
+1. Unzip `CRATEWARMER-v0.2.0-Linux-x64.zip`.
 2. Copy the plugin bundle(s) into your user plugin folder(s):
    - `CRATEWARMER.vst3` → `~/.vst3/`
    - `CRATEWARMER.lv2` → `~/.lv2/`

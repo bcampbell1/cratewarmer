@@ -11,7 +11,7 @@ PresetBrowserOverlay::PresetBrowserOverlay(PresetManager& presetManager)
     addAndMakeVisible(titleLabel_);
 
     searchBox_.setFont(makeRetroFont(11.0f, false));
-    searchBox_.setTextToShowWhenEmpty("Search presets...", Palette::kIvoryDim);
+    searchBox_.setTextToShowWhenEmpty("search presets...", Palette::kIvoryDim);
     searchBox_.onTextChange = [this] { refreshList(); };
     addAndMakeVisible(searchBox_);
 
@@ -38,13 +38,13 @@ PresetBrowserOverlay::PresetBrowserOverlay(PresetManager& presetManager)
 
     for (const auto& cat : presetManager_.getCategories())
     {
-        auto btn = std::make_unique<juce::TextButton>(cat);
+        auto btn = std::make_unique<juce::TextButton>(cat.toLowerCase());
         btn->setColour(juce::TextButton::buttonColourId, Palette::kPanelRecessed);
         btn->setColour(juce::TextButton::textColourOffId, Palette::kIvoryMuted);
         btn->onClick = [this, cat] {
             activeCategory_ = cat;
             for (auto& cb : categoryButtons_)
-                cb->setToggleState(cb->getButtonText() == activeCategory_, juce::dontSendNotification);
+                cb->setToggleState(cb->getButtonText().equalsIgnoreCase(activeCategory_), juce::dontSendNotification);
             refreshList();
         };
         addAndMakeVisible(*btn);
@@ -108,16 +108,16 @@ void PresetBrowserOverlay::paintListBoxItem(int row, juce::Graphics& g, int widt
 
     g.setColour(isCurrent ? Palette::kPhosphorBright : Palette::kIvory);
     g.setFont(makeRetroFont(12.0f, true));
-    g.drawText(entry.name, 12, 5, width - 140, 18, juce::Justification::centredLeft, true);
+    g.drawText(entry.name.toLowerCase(), 12, 5, width - 140, 18, juce::Justification::centredLeft, true);
 
     g.setColour(Palette::kPhosphor.withAlpha(0.85f));
     g.setFont(makeRetroFont(9.5f, true));
-    g.drawText("[" + entry.category.toUpperCase() + (entry.isFactory ? "]" : " | USER]"),
+    g.drawText("[" + entry.category.toLowerCase() + (entry.isFactory ? "]" : " | user]"),
                width - 134, 6, 124, 16, juce::Justification::centredRight, false);
 
     g.setColour(Palette::kIvoryMuted);
     g.setFont(makeRetroFont(9.2f, false));
-    g.drawText(entry.description, 12, 23, width - 24, 16, juce::Justification::centredLeft, true);
+    g.drawText(entry.description.toLowerCase(), 12, 23, width - 24, 16, juce::Justification::centredLeft, true);
 }
 
 void PresetBrowserOverlay::listBoxItemClicked(int row, const juce::MouseEvent&)

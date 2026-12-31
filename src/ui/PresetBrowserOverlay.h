@@ -39,10 +39,10 @@ private:
     std::vector<int> filteredIndices_;
 
     juce::Rectangle<float> dialogBounds_;
-    juce::Label titleLabel_{ {}, "PRESET BROWSER" };
+    juce::Label titleLabel_{ {}, "preset browser" };
     juce::TextEditor searchBox_;
-    juce::TextButton deleteBtn_{ "DEL" };
-    juce::TextButton closeBtn_{ "CLOSE" };
+    juce::TextButton deleteBtn_{ "del" };
+    juce::TextButton closeBtn_{ "close" };
     std::vector<std::unique_ptr<juce::TextButton>> categoryButtons_;
     juce::ListBox listBox_;
 };

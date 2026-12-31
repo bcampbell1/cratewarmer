@@ -9,16 +9,12 @@ namespace cratewarmer::dsp
 {
 namespace
 {
-using Order = std::array<int, 6>;
-
-constexpr std::array<Order, 6> kRoutingOrders{ {
-    { 0, 1, 2, 3, 4, 5 }, // Classic Console
-    { 1, 0, 2, 3, 4, 5 }, // Sampler First
-    { 3, 4, 0, 2, 1, 5 }, // Warm Bus Glue
-    { 2, 4, 3, 0, 1, 5 }, // Analog Punch
-    { 1, 5, 0, 3, 4, 2 }, // Lo-Fi Tape Print
-    { 3, 0, 2, 4, 5, 1 }  // Clean Color
-} };
+std::array<int, 6> resolveOrder(const CratewarmerEngine::Params& p) noexcept
+{
+    if (p.routing == RoutingConfig::Custom && isValidModuleOrder(p.customOrder))
+        return p.customOrder;
+    return getPresetRoutingOrder(p.routing);
+}
 } // namespace
 
 void CratewarmerEngine::prepare(double sampleRate, int maxBlockSize, int maxChannels)
@@ -65,8 +61,8 @@ void CratewarmerEngine::reset() noexcept
     activeSmoother_.setCurrentAndTargetValue(activeTarget);
     routingFadeSmoother_.setCurrentAndTargetValue(1.0f);
 
-    activeRouting_ = currentParams_.routing;
-    pendingRouting_ = currentParams_.routing;
+    activeOrder_ = resolveOrder(currentParams_);
+    pendingOrder_ = activeOrder_;
     routingTransitionActive_ = false;
 
     vuStateL_ = vuStateR_ = 0.0;
@@ -97,11 +93,15 @@ void CratewarmerEngine::setParams(const Params& params) noexcept
 {
     currentParams_ = params;
 
-    if (params.routing != activeRouting_ && !routingTransitionActive_)
+    const auto desiredOrder = resolveOrder(params);
+    if (desiredOrder != activeOrder_)
     {
-        pendingRouting_ = params.routing;
-        routingTransitionActive_ = true;
-        routingFadeSmoother_.setTargetValue(0.0f);
+        pendingOrder_ = desiredOrder;
+        if (!routingTransitionActive_)
+        {
+            routingTransitionActive_ = true;
+            routingFadeSmoother_.setTargetValue(0.0f);
+        }
     }
 
     const float clampedIn = clampValue(params.inputGainDb, kMinGainDb, kMaxGainDb);
@@ -215,13 +215,12 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
 
         if (routingTransitionActive_ && routeFade <= 0.01f)
         {
-            activeRouting_ = pendingRouting_;
+            activeOrder_ = pendingOrder_;
             routingTransitionActive_ = false;
             routingFadeSmoother_.setTargetValue(1.0f);
         }
 
-        const size_t routeIdx = static_cast<size_t>(std::clamp(static_cast<int>(activeRouting_), 0, 5));
-        const auto& order = kRoutingOrders[routeIdx];
+        const auto& order = activeOrder_;
 
         std::array<float, 2> drySamples{ 0.0f, 0.0f };
         std::array<float, 2> wetSamples{ 0.0f, 0.0f };

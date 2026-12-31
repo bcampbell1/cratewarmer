@@ -27,6 +27,6 @@ private:
     juce::Rectangle<float> dialogBounds_;
     juce::Rectangle<float> crtBounds_;
     juce::HyperlinkButton githubLink_;
-    juce::TextButton closeBtn_{ "CLOSE" };
+    juce::TextButton closeBtn_{ "close" };
 };
 } // namespace cratewarmer::ui

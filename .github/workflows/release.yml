@@ -64,7 +64,7 @@ jobs:
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME}"
-          if [[ "$VERSION" != v* ]]; then VERSION="v0.1.0"; fi
+          if [[ "$VERSION" != v* ]]; then VERSION="v0.2.0"; fi
           mkdir -p release_pkg/CRATEWARMER-${VERSION}-macOS-Universal
           cp -R builds/release/CRATEWARMER_artefacts/Release/VST3/CRATEWARMER.vst3 release_pkg/CRATEWARMER-${VERSION}-macOS-Universal/
           cp -R builds/release/CRATEWARMER_artefacts/Release/AU/CRATEWARMER.component release_pkg/CRATEWARMER-${VERSION}-macOS-Universal/
@@ -115,7 +115,7 @@ jobs:
         shell: pwsh
         run: |
           $version = "${{ github.ref_name }}"
-          if (-not $version.StartsWith("v")) { $version = "v0.1.0" }
+          if (-not $version.StartsWith("v")) { $version = "v0.2.0" }
           $stage = "release_pkg/CRATEWARMER-$version-Windows-x64"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item -Recurse -Force "builds/release/CRATEWARMER_artefacts/Release/VST3/CRATEWARMER.vst3" "$stage/"
@@ -174,7 +174,7 @@ jobs:
         shell: bash
         run: |
           VERSION="${GITHUB_REF_NAME}"
-          if [[ "$VERSION" != v* ]]; then VERSION="v0.1.0"; fi
+          if [[ "$VERSION" != v* ]]; then VERSION="v0.2.0"; fi
           STAGE="CRATEWARMER-${VERSION}-Linux-x64"
           mkdir -p "release_pkg/${STAGE}"
           cp -R builds/release/CRATEWARMER_artefacts/Release/VST3/CRATEWARMER.vst3 "release_pkg/${STAGE}/"

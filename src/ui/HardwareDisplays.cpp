@@ -79,7 +79,7 @@ void VuMeterComponent::paint(juce::Graphics& g)
     g.setFont(makeRetroFont(8.5f, true));
     g.drawText(channelLabel_, face.toNearestInt().withTrimmedTop(3), juce::Justification::centredTop, false);
     g.setFont(makeRetroFont(10.0f, true));
-    g.drawText("VU", face.toNearestInt().withTrimmedBottom(6), juce::Justification::centredBottom, false);
+    g.drawText("vu", face.toNearestInt().withTrimmedBottom(6), juce::Justification::centredBottom, false);
 
     const float needleAngle = aStart + needlePos_ * (aEnd - aStart);
     const float nx = cx + std::sin(needleAngle) * (r + 3.0f);
@@ -174,7 +174,7 @@ void LedBarMeterComponent::paint(juce::Graphics& g)
     {
         g.setColour(Palette::kIvory);
         g.setFont(makeRetroFont(6.5f, true));
-        g.drawText("CLIP", clipRect.toNearestInt(), juce::Justification::centred, false);
+        g.drawText("clip", clipRect.toNearestInt(), juce::Justification::centred, false);
     }
 
     // Meter bar region (between CLIP cap and bottom L/R labels)
@@ -228,12 +228,12 @@ void LedBarMeterComponent::paint(juce::Graphics& g)
     drawCol(xL, peakL_, rmsL_, holdL_);
     drawCol(xR, peakR_, rmsR_, holdR_);
 
-    // Subtle L / R labels at bottom
+    // Subtle l / r labels at bottom
     g.setColour(Palette::kIvoryMuted);
     g.setFont(makeRetroFont(7.2f, true));
-    g.drawText("L", static_cast<int>(xL), static_cast<int>(barBottom + 1.0f), static_cast<int>(colW), 10,
+    g.drawText("l", static_cast<int>(xL), static_cast<int>(barBottom + 1.0f), static_cast<int>(colW), 10,
                juce::Justification::centred, false);
-    g.drawText("R", static_cast<int>(xR), static_cast<int>(barBottom + 1.0f), static_cast<int>(colW), 10,
+    g.drawText("r", static_cast<int>(xR), static_cast<int>(barBottom + 1.0f), static_cast<int>(colW), 10,
                juce::Justification::centred, false);
 }
 
@@ -311,38 +311,38 @@ void OutputTelemetryDisplay::paint(juce::Graphics& g)
 
     g.setFont(makeRetroFont(8.4f, true));
 
-    // Row 1 Left: PEAK (hold)
+    // Row 1 Left: peak (hold)
     const bool hotPeak = peakHoldDb_ >= -0.6f;
     g.setColour(hotPeak ? Palette::kWarnRed : Palette::kIvory);
-    g.drawText("PK " + formatDb(peakHoldDb_) + " dB", x, y0, halfW, 13, juce::Justification::centredLeft, false);
+    g.drawText("pk " + formatDb(peakHoldDb_) + " db", x, y0, halfW, 13, juce::Justification::centredLeft, false);
 
-    // Row 1 Right: RMS loudness
+    // Row 1 Right: rms loudness
     g.setColour(Palette::kPhosphorBright);
-    g.drawText("RMS " + formatDb(rmsDb_) + " dB", x + halfW, y0, halfW, 13, juce::Justification::centredRight, false);
+    g.drawText("rms " + formatDb(rmsDb_) + " db", x + halfW, y0, halfW, 13, juce::Justification::centredRight, false);
 
-    // Row 2 Left: CREST factor (Peak - RMS punch)
+    // Row 2 Left: crest factor (peak - rms punch)
     const bool hasSig = (rmsDb_ > -52.0f && peakInstDb_ > -52.0f);
     const float crestDb = hasSig ? juce::jlimit(0.0f, 36.0f, peakInstDb_ - rmsDb_) : 0.0f;
     g.setColour(Palette::kIvoryMuted);
-    g.drawText(hasSig ? ("CREST " + juce::String(crestDb, 1) + " dB") : "CREST --.- dB",
+    g.drawText(hasSig ? ("crest " + juce::String(crestDb, 1) + " db") : "crest --.- db",
                x, y1, halfW + 4, 13, juce::Justification::centredLeft, false);
 
-    // Row 2 Right: Soft-Clip activity or live Auto-Gain trim
+    // Row 2 Right: soft-clip activity or live auto-gain trim
     if (clipAmt_ > 0.06f && softClipOn_)
     {
         g.setColour(Palette::kLedAmber);
-        g.drawText("SOFT CEIL", x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
+        g.drawText("soft ceil", x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
     }
     else if (autoGainOn_)
     {
-        const juce::String agTxt = "AUTO " + juce::String(autoGainDb_ >= 0.0f ? "+" : "") + juce::String(autoGainDb_, 1) + "dB";
+        const juce::String agTxt = "auto " + juce::String(autoGainDb_ >= 0.0f ? "+" : "") + juce::String(autoGainDb_, 1) + "db";
         g.setColour(std::abs(autoGainDb_) > 0.3f ? Palette::kPhosphor : Palette::kIvoryMuted);
         g.drawText(agTxt, x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
     }
     else
     {
         g.setColour(Palette::kIvoryDim);
-        g.drawText("AUTO OFF", x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
+        g.drawText("auto off", x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
     }
 }
 
@@ -399,7 +399,7 @@ void GrArcMeterComponent::paint(juce::Graphics& g)
     }
 
     g.setFont(makeRetroFont(9.5f, true));
-    g.drawText("GR dB", face.toNearestInt().withTrimmedBottom(6), juce::Justification::centredBottom, false);
+    g.drawText("gr db", face.toNearestInt().withTrimmedBottom(6), juce::Justification::centredBottom, false);
 
     // 0 dB on left, 20 dB on right (clean intuitive reading matching mockup).
     const float pos = grDb_ / 20.0f;
@@ -501,7 +501,7 @@ void SamplerLcdDisplay::paint(juce::Graphics& g)
     const auto col = enabled_ ? Palette::kPhosphor : Palette::kPhosphorDim.withAlpha(0.35f);
     g.setColour(col);
     g.setFont(makeRetroFont(12.5f, true));
-    g.drawText(modelName_, b.toNearestInt().withTrimmedTop(4).withHeight(18),
+    g.drawText(modelName_.toLowerCase(), b.toNearestInt().withTrimmedTop(4).withHeight(18),
                juce::Justification::centred, false);
 
     const float wy = b.getY() + 26.0f;
@@ -737,78 +737,5 @@ void MovementWaveDisplay::paint(juce::Graphics& g)
     drawCrtScanlines(g, b);
     g.setColour(enabled_ ? Palette::kPhosphorDim : juce::Colour(0xff262c28));
     g.drawRoundedRectangle(b.reduced(0.5f), 4.0f, 1.0f);
-}
-
-// ============================================================================
-// RoutingFlowDisplay (Interactive Click-to-Toggle!)
-// ============================================================================
-void RoutingFlowDisplay::setState(int routingIdx, const std::array<bool, 6>& moduleEnabled)
-{
-    static constexpr std::array<std::array<int, 6>, 6> kOrders{ {
-        { 0, 1, 2, 3, 4, 5 },
-        { 1, 0, 2, 3, 4, 5 },
-        { 3, 4, 0, 2, 1, 5 },
-        { 2, 4, 3, 0, 1, 5 },
-        { 1, 5, 0, 3, 4, 2 },
-        { 3, 0, 2, 4, 5, 1 }
-    } };
-    const int safeIdx = juce::jlimit(0, 5, routingIdx);
-    if (routingIdx_ == safeIdx && moduleEnabled_ == moduleEnabled)
-        return;
-    routingIdx_ = safeIdx;
-    moduleEnabled_ = moduleEnabled;
-    chipOrder_ = kOrders[static_cast<size_t>(safeIdx)];
-    repaint();
-}
-
-void RoutingFlowDisplay::mouseDown(const juce::MouseEvent& e)
-{
-    if (!onModuleClicked)
-        return;
-    for (size_t i = 0; i < 6; ++i)
-    {
-        if (chipBounds_[i].contains(e.position))
-        {
-            onModuleClicked(chipOrder_[i]);
-            return;
-        }
-    }
-}
-
-void RoutingFlowDisplay::paint(juce::Graphics& g)
-{
-    static const char* kShortNames[6] = { "TAPE", "SMPL", "SAT", "TONE", "DYN", "MOV" };
-
-    const auto b = getLocalBounds().toFloat();
-    constexpr float chipW = 54.0f;
-    constexpr float gap = 20.0f;
-    const float totalW = 6.0f * chipW + 5.0f * gap;
-    float x = b.getCentreX() - totalW * 0.5f;
-    const float y = b.getCentreY() - 10.5f;
-
-    g.setFont(makeRetroFont(9.5f, true));
-    for (size_t i = 0; i < 6; ++i)
-    {
-        const int modId = chipOrder_[i];
-        const bool isOn = moduleEnabled_[static_cast<size_t>(modId)];
-        const auto chip = juce::Rectangle<float>(x, y, chipW, 21.0f);
-        chipBounds_[i] = chip;
-
-        g.setColour(isOn ? Palette::kLcdBg : juce::Colour(0xff131715));
-        g.fillRoundedRectangle(chip, 3.0f);
-        g.setColour(isOn ? Palette::kPhosphor : juce::Colour(0xff2c332f));
-        g.drawRoundedRectangle(chip, 3.0f, isOn ? 1.2f : 0.9f);
-        g.setColour(isOn ? Palette::kPhosphorBright : Palette::kIvoryDim);
-        g.drawText(kShortNames[modId], chip.toNearestInt(), juce::Justification::centred, false);
-
-        if (i < 5)
-        {
-            g.setColour(Palette::kPhosphorDim.withAlpha(0.8f));
-            g.drawArrow(juce::Line<float>(chip.getRight() + 2.5f, b.getCentreY(),
-                                          chip.getRight() + gap - 2.5f, b.getCentreY()),
-                        1.2f, 5.0f, 4.5f);
-        }
-        x += chipW + gap;
-    }
 }
 } // namespace cratewarmer::ui

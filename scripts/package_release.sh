@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-VERSION="${1:-v0.1.0}"
+VERSION="${1:-v0.2.0}"
 BUILD_DIR="${2:-builds/release}"
 ARTEFACTS="${BUILD_DIR}/CRATEWARMER_artefacts/Release"
 

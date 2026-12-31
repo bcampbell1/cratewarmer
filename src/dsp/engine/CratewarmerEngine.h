@@ -21,8 +21,37 @@ enum class RoutingConfig
     WarmBusGlue = 2,    // Tone -> Dynamics -> Tape -> Saturation -> Sampler -> Movement
     AnalogPunch = 3,    // Saturation -> Dynamics -> Tone -> Tape -> Sampler -> Movement
     LoFiTapePrint = 4,  // Sampler -> Movement -> Tape -> Tone -> Dynamics -> Saturation
-    CleanColor = 5      // Tone -> Tape -> Saturation -> Dynamics -> Movement -> Sampler
+    CleanColor = 5,     // Tone -> Tape -> Saturation -> Dynamics -> Movement -> Sampler
+    Custom = 6          // User drag-and-drop module order
 };
+
+inline constexpr std::array<int, 6> getPresetRoutingOrder(RoutingConfig cfg) noexcept
+{
+    constexpr std::array<std::array<int, 6>, 6> kOrders{ {
+        { 0, 1, 2, 3, 4, 5 }, // Classic Console
+        { 1, 0, 2, 3, 4, 5 }, // Sampler First
+        { 3, 4, 0, 2, 1, 5 }, // Warm Bus Glue
+        { 2, 4, 3, 0, 1, 5 }, // Analog Punch
+        { 1, 5, 0, 3, 4, 2 }, // Lo-Fi Tape Print
+        { 3, 0, 2, 4, 5, 1 }  // Clean Color
+    } };
+    const int idx = static_cast<int>(cfg);
+    if (idx >= 0 && idx < 6)
+        return kOrders[static_cast<size_t>(idx)];
+    return kOrders[0];
+}
+
+inline bool isValidModuleOrder(const std::array<int, 6>& order) noexcept
+{
+    std::array<bool, 6> seen{};
+    for (int id : order)
+    {
+        if (id < 0 || id >= 6 || seen[static_cast<size_t>(id)])
+            return false;
+        seen[static_cast<size_t>(id)] = true;
+    }
+    return true;
+}
 
 struct MacroParams
 {
@@ -71,6 +100,7 @@ public:
         bool softClip = true;
 
         RoutingConfig routing = RoutingConfig::ClassicConsole;
+        std::array<int, 6> customOrder{ 0, 1, 2, 3, 4, 5 };
         MacroParams macros{};
 
         TapeParams tape{};
@@ -139,8 +169,8 @@ private:
     GlobalPostStage globalPost_;
 
     Params currentParams_{};
-    RoutingConfig activeRouting_ = RoutingConfig::ClassicConsole;
-    RoutingConfig pendingRouting_ = RoutingConfig::ClassicConsole;
+    std::array<int, 6> activeOrder_{ 0, 1, 2, 3, 4, 5 };
+    std::array<int, 6> pendingOrder_{ 0, 1, 2, 3, 4, 5 };
     bool routingTransitionActive_ = false;
     bool tonePreRan_ = false;
 
