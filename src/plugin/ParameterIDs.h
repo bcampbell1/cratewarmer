@@ -8,6 +8,8 @@ inline constexpr const char* kOutputGainDb = "output_gain_db";
 inline constexpr const char* kMix = "mix";
 inline constexpr const char* kBypass = "bypass";
 inline constexpr const char* kRouting = "routing";
+inline constexpr const char* kAutoGain = "auto_gain";
+inline constexpr const char* kSoftClip = "soft_clip";
 
 // Global Post-Chain Controls (independent of module power switches!)
 inline constexpr const char* kMacroTexture = "macro_texture";

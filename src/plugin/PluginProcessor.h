@@ -72,6 +72,8 @@ private:
     std::atomic<float>* mixParam_ = nullptr;
     std::atomic<float>* bypassParam_ = nullptr;
     std::atomic<float>* routingParam_ = nullptr;
+    std::atomic<float>* autoGainParam_ = nullptr;
+    std::atomic<float>* softClipParam_ = nullptr;
 
     // Global post-chain controls
     std::atomic<float>* macroTextureParam_ = nullptr;

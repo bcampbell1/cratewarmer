@@ -36,7 +36,7 @@ Runs after the 6 modules even when every module is turned `OFF`:
 - Full **Preset Browser** overlay with categories, live search, and 12 built-in gain-staged presets (plus user preset save/duplicate/delete)
 - **A / B** comparison slots, **6 curated signal routings** (click any block in the bottom routing bar to toggle modules ON/OFF)
 - Hover **helper tooltips** on every control; drag for live numeric value popups; double-click to reset; Shift-drag for fine control
-- Dual analog VU meters, stereo peak LED bars, Input/Output trim, and UI scale toggle (`85%` / `100%` / `115%`)
+- Dual analog VU meters, **RMS + Peak + Peak-Hold** stereo LED meter with CLIP latch, live CRT output telemetry (`PEAK`, `RMS`, `CREST`, `AUTO GAIN`), **`AUTO GAIN`** loudness matching, **`SOFT CLIP`** analog output ceiling, Input/Output trim, and UI scale toggle (`85%` / `100%` / `115%`)
 
 ## Installing Pre-Built Plugins
 

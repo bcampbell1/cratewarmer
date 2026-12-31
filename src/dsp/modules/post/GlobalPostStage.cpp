@@ -293,7 +293,8 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
     const double warpD = static_cast<double>(warp);
     const double warpCoeff = std::clamp(0.28 + warpD * 0.42 + warpLfoVal * (0.12 * warpD), -0.82, 0.82);
 
-    const bool anyStackFx = (ghost > 1.0e-4f) || (ring > 1.0e-4f) || (warp > 1.0e-4f) || (sub > 1.0e-4f);
+    // Mild loudness compensation for WEIGHT boost so adding low-end body stays balanced.
+    const double weightComp = (weight > 1.0e-4f) ? std::pow(10.0, -static_cast<double>(weight) * 0.11) : 1.0;
 
     for (int ch = 0; ch < channels; ++ch)
     {
@@ -305,9 +306,9 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
         {
             const double bias = (static_cast<double>(warm) * 0.14) * std::tanh(std::abs(s) * 8.0);
             const double wSat = (std::tanh((s * warmDrive + bias) * 0.9) - std::tanh(bias * 0.9))
-                              / std::max(0.8, std::tanh(warmDrive * 0.9));
+                              / std::max(0.85, std::tanh(warmDrive * 0.9));
             const double blend = std::clamp(static_cast<double>(warm) * 0.7 + std::max(0.0, -texSigned) * 0.35, 0.0, 1.0);
-            s += blend * (wSat - s);
+            s += blend * (wSat * 0.92 - s);
             s = warmSoftLP_[idx].processLowPass(s);
         }
 
@@ -319,8 +320,8 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
             const float q = quantizeLinear(static_cast<float>(s), static_cast<float>(bits),
                                            QuantizationMode::Classic, rngState_);
             const double driven = std::tanh(static_cast<double>(q) * crunchDrive)
-                                / std::max(0.85, std::tanh(crunchDrive * 0.85));
-            s += amt * 0.68 * (driven - s);
+                                / std::max(0.90, std::tanh(crunchDrive * 0.85));
+            s += amt * 0.65 * (driven * 0.90 - s);
         }
 
         // 3A. WARP — 4-stage liquid allpass disperser + smooth sinusoidal wavefolder
@@ -348,14 +349,14 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
         if (ring > 1.0e-4f)
         {
             const double ringD = static_cast<double>(ring);
-            double rm = s * ringModVal * 1.35;
-            rm = std::tanh(rm * 1.25);
+            double rm = s * ringModVal * 1.25;
+            rm = std::tanh(rm * 1.20);
             const double wet = ringLP_[idx].processLowPass(rm);
             const double blend = std::clamp(std::sqrt(ringD) * 0.68, 0.0, 0.68);
             s += blend * (wet - s);
         }
 
-        // 3C. SUB — continuous -1 octave dark vinyl sub-ghost underneath live audio
+        // 3C. SUB — continuous -1 octave dark vinyl sub-ghost (level-balanced blend)
         if (sub > 1.0e-4f)
         {
             const double subD = static_cast<double>(sub);
@@ -363,11 +364,11 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
             const double subB = static_cast<double>(readInterpolated(subBuf_[idx], subBufLen_, subWritePos_, subDelayB));
             double subSig = subA * subWinA + subB * subWinB;
             subSig = subLP_[idx].processLowPass(subSig);
-            subSig = std::tanh(subSig * 1.55) * 0.85;
-            s += subD * 0.78 * (subSig * 1.05);
+            subSig = std::tanh(subSig * 1.45) * 0.82;
+            s = s * (1.0 - 0.24 * subD) + subD * 0.68 * subSig;
         }
 
-        // 3D. GHOST — crossfaded micro-reverse swells blended underneath live chop
+        // 3D. GHOST — crossfaded micro-reverse swells (level-balanced blend)
         if (ghost > 1.0e-4f)
         {
             const double ghostD = static_cast<double>(ghost);
@@ -379,20 +380,16 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
             rev = std::tanh(rev * 1.15);
             ghostFbState_[idx] = sanitizeSample(static_cast<float>(rev));
 
-            s += ghostD * 0.72 * (rev * 0.95);
+            s = s * (1.0 - 0.20 * ghostD) + ghostD * 0.62 * rev;
         }
         else
         {
             ghostFbState_[idx] = 0.0f;
         }
 
-        // Soft headroom safeguard when multiple additive FX (GHOST + SUB + WEIGHT) are stacked
-        if (anyStackFx && std::abs(s) > 0.92)
-            s = 1.25 * std::tanh(s / 1.25);
-
-        // 4. Weight (punchy ~68 Hz bump) & Tone (smooth dark<->bright tilt)
+        // 4. Weight (punchy ~68 Hz bump with trim compensation) & Tone (smooth dark<->bright tilt)
         if (weight > 1.0e-4f)
-            s = weightBell_[idx].process(s);
+            s = weightBell_[idx].process(s) * weightComp;
         if (std::abs(tone - 0.5f) > 1.0e-4f || std::abs(texSigned) > 1.0e-4)
             s = tiltHigh_[idx].process(tiltLow_[idx].process(s));
 

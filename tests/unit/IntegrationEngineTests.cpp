@@ -230,7 +230,58 @@ TEST_CASE("VU and Peak metering track silence and sine input", "[dsp][metering]"
     engine.process(sPtrs, 2, static_cast<int>(sigL.size()));
     const auto m1 = engine.getMeters();
     REQUIRE(m1.peakL > 0.25f);
+    REQUIRE(m1.rmsL > 0.15f);
+    REQUIRE(m1.rmsL < m1.peakL);
     REQUIRE(m1.vuL > 0.10f);
+}
+
+TEST_CASE("Auto-Gain and Output Soft-Clipper prevent clipping under heavy stacked effects", "[dsp][headroom]")
+{
+    CratewarmerEngine::Params heavy;
+    heavy.tape.enabled = true;
+    heavy.tape.drive = 0.85f;
+    heavy.tape.lowEmph = 0.8f;
+    heavy.saturation.enabled = true;
+    heavy.saturation.drive = 0.85f;
+    heavy.tone.enabled = true;
+    heavy.tone.lowDb = 8.0f;
+    heavy.tone.highDb = 5.0f;
+    heavy.macros.warmth = 0.8f;
+    heavy.macros.crunch = 0.7f;
+    heavy.macros.weight = 0.9f;
+    heavy.macros.ghost = 0.8f;
+    heavy.macros.sub = 0.9f;
+    heavy.macros.warp = 0.5f;
+    heavy.autoGain = true;
+    heavy.softClip = true;
+
+    CratewarmerEngine engine;
+    engine.prepare(48000.0, 2048, 2);
+    engine.setParams(heavy);
+    engine.reset();
+
+    std::vector<float> l(24000), r(24000);
+    for (size_t i = 0; i < l.size(); ++i)
+    {
+        const float t = static_cast<float>(i) / 48000.0f;
+        l[i] = r[i] = 0.55f * std::sin(2.0f * std::numbers::pi_v<float> * 95.0f * t)
+                    + 0.30f * std::sin(2.0f * std::numbers::pi_v<float> * 1400.0f * t);
+    }
+    float* ptrs[] = { l.data(), r.data() };
+    engine.process(ptrs, 2, static_cast<int>(l.size()));
+
+    float maxAbs = 0.0f;
+    for (size_t i = 0; i < l.size(); ++i)
+    {
+        REQUIRE(std::isfinite(l[i]));
+        maxAbs = std::max(maxAbs, std::abs(l[i]));
+    }
+    // Soft-clipper ceiling is -0.3 dBFS (~0.966), strictly below 0 dBFS!
+    REQUIRE(maxAbs <= 0.97f);
+
+    const auto meters = engine.getMeters();
+    REQUIRE(meters.rmsL > 0.1f);
+    REQUIRE(meters.autoGainDb < -0.5f);
 }
 
 TEST_CASE("All 12 rebuilt factory presets load cleanly and process finite audio", "[integration][presets]")

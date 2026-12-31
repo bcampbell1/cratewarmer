@@ -365,28 +365,32 @@ void CratewarmerLookAndFeel::drawToggleButton(juce::Graphics& g,
         return;
     }
 
-    // Standard hardware LED pill (BYPASS)
+    // Standard hardware LED pill (BYPASS = red, greenPill = dusty phosphor green)
+    const bool isGreenPill = (button.getComponentID() == "greenPill");
+    const auto activeLed = isGreenPill ? Palette::kPhosphor : Palette::kWarnRed;
+    const auto activeBg = isGreenPill ? juce::Colour(0xff14241a) : juce::Colour(0xff2b1a16);
+
     const auto pill = bounds.reduced(1.0f);
-    g.setColour(isOn ? juce::Colour(0xff2b1a16) : Palette::kPanelRecessed);
+    g.setColour(isOn ? activeBg : Palette::kPanelRecessed);
     g.fillRoundedRectangle(pill, 4.0f);
-    g.setColour(isOn ? Palette::kWarnRed : (highlighted ? Palette::kIvoryMuted : Palette::kPanelBevelLight));
+    g.setColour(isOn ? activeLed : (highlighted ? Palette::kIvoryMuted : Palette::kPanelBevelLight));
     g.drawRoundedRectangle(pill, 4.0f, 1.0f);
 
-    const float ledR = 3.2f;
-    const float ledX = pill.getX() + 10.0f;
+    const float ledR = isGreenPill ? 2.8f : 3.2f;
+    const float ledX = pill.getX() + (isGreenPill ? 9.0f : 10.0f);
     const float ledY = pill.getCentreY();
     if (isOn)
     {
-        g.setColour(Palette::kWarnRed.withAlpha(0.35f));
-        g.fillEllipse(ledX - 6.0f, ledY - 6.0f, 12.0f, 12.0f);
+        g.setColour(activeLed.withAlpha(0.35f));
+        g.fillEllipse(ledX - 5.5f, ledY - 5.5f, 11.0f, 11.0f);
     }
-    g.setColour(isOn ? Palette::kWarnRed : juce::Colour(0xff383f3b));
+    g.setColour(isOn ? activeLed : juce::Colour(0xff383f3b));
     g.fillEllipse(ledX - ledR, ledY - ledR, ledR * 2.0f, ledR * 2.0f);
 
     g.setColour(isOn ? Palette::kIvory : Palette::kIvoryMuted);
-    g.setFont(makeRetroFont(10.0f, true));
+    g.setFont(makeRetroFont(isGreenPill ? 8.8f : 10.0f, true));
     g.drawText(button.getButtonText(),
-               pill.withLeft(ledX + 7.0f).toNearestInt(),
+               pill.withLeft(ledX + 6.5f).toNearestInt(),
                juce::Justification::centredLeft, false);
 }
 

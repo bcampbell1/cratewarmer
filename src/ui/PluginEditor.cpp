@@ -148,13 +148,26 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
         addAndMakeVisible(*topLabels_[i]);
     }
 
-    // Dual analog VU meters + I/O + peak LED bar
+    // Dual analog VU meters + CRT telemetry + RMS/Peak LED bar + AUTO GAIN / SOFT CLIP
     vuL_.setTooltip("Left channel output VU meter (-20 to +3 dB).");
     vuR_.setTooltip("Right channel output VU meter (-20 to +3 dB).");
-    ledMeter_.setTooltip("Stereo peak LED meter (green signal, amber hot, red near clipping).");
+    outputTelemetry_.setTooltip("Live output PEAK (hold), RMS loudness, CREST factor (punch), and AUTO GAIN / SOFT CLIP status. Click to reset peak hold.");
+    ledMeter_.setTooltip("Stereo RMS (solid bar) + Peak (translucent cap) + Peak Hold tick + CLIP LED. Click to reset peak hold.");
+    outputTelemetry_.onResetClicked = [this] { ledMeter_.resetHold(); };
+    ledMeter_.onResetClicked = [this] { outputTelemetry_.resetHold(); };
     addAndMakeVisible(vuL_);
     addAndMakeVisible(vuR_);
+    addAndMakeVisible(outputTelemetry_);
     addAndMakeVisible(ledMeter_);
+
+    autoGainBtn_.setComponentID("greenPill");
+    softClipBtn_.setComponentID("greenPill");
+    autoGainBtn_.setTooltip("RMS Auto-Gain: smoothly matches wet output loudness to input level so stacked effects stay balanced without pumping.");
+    softClipBtn_.setTooltip("Analog Output Soft-Clipper: 100% transparent below -2 dBFS, smoothly rounds hot peaks into a -0.3 dBFS ceiling.");
+    autoGainAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, params::kAutoGain, autoGainBtn_);
+    softClipAtt_ = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(apvts, params::kSoftClip, softClipBtn_);
+    addAndMakeVisible(autoGainBtn_);
+    addAndMakeVisible(softClipBtn_);
 
     configureKnobBehavior(inputTrimSlider_, true);
     configureKnobBehavior(outputGainSlider_, true);
@@ -432,9 +445,17 @@ void CratewarmerAudioProcessorEditor::timerCallback()
     const auto meters = processor_.getMeters();
     vuL_.setLevel(meters.vuL);
     vuR_.setLevel(meters.vuR);
-    ledMeter_.setLevels(meters.peakL, meters.peakR);
+    ledMeter_.setLevels(meters.peakL, meters.peakR, meters.rmsL, meters.rmsR, meters.clipAmount);
 
     const auto& apvts = processor_.getAPVTS();
+    const bool autoGainOn = apvts.getRawParameterValue(params::kAutoGain)->load() >= 0.5f;
+    const bool softClipOn = apvts.getRawParameterValue(params::kSoftClip)->load() >= 0.5f;
+    outputTelemetry_.setTelemetry(std::max(meters.peakL, meters.peakR),
+                                  std::sqrt(0.5f * (meters.rmsL * meters.rmsL + meters.rmsR * meters.rmsR)),
+                                  meters.autoGainDb,
+                                  meters.clipAmount,
+                                  autoGainOn,
+                                  softClipOn);
     const bool bypassed = apvts.getRawParameterValue(params::kBypass)->load() >= 0.5f;
 
     const std::array<bool, 6> newEnabled{
@@ -620,16 +641,19 @@ void CratewarmerAudioProcessorEditor::resized()
     }
 
     // Metering deck (right side of upper strip)
-    vuL_.setBounds(690, 74, 112, 86);
-    vuR_.setBounds(810, 74, 112, 86);
+    vuL_.setBounds(690, 65, 112, 74);
+    vuR_.setBounds(810, 65, 112, 74);
+    outputTelemetry_.setBounds(690, 143, 232, 31);
+    autoGainBtn_.setBounds(690, 178, 112, 20);
+    softClipBtn_.setBounds(810, 178, 112, 20);
 
-    inputTrimLabel_.setBounds(934, 68, 68, 11);
-    inputTrimSlider_.setBounds(934, 79, 68, 52);
+    inputTrimLabel_.setBounds(932, 66, 68, 11);
+    inputTrimSlider_.setBounds(932, 77, 68, 52);
 
-    outputGainLabel_.setBounds(934, 134, 68, 11);
-    outputGainSlider_.setBounds(934, 145, 68, 52);
+    outputGainLabel_.setBounds(932, 134, 68, 11);
+    outputGainSlider_.setBounds(932, 145, 68, 52);
 
-    ledMeter_.setBounds(1012, 74, 42, 120);
+    ledMeter_.setBounds(1008, 66, 48, 132);
 
     // 6-Module bay geometry
     constexpr int numMods = 6;

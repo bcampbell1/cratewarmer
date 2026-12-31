@@ -96,46 +96,254 @@ void VuMeterComponent::paint(juce::Graphics& g)
 }
 
 // ============================================================================
-// LedBarMeterComponent
+// LedBarMeterComponent (Stereo RMS + Peak + Peak-Hold + Clip LED)
 // ============================================================================
-void LedBarMeterComponent::setLevels(float peakL, float peakR)
+void LedBarMeterComponent::setLevels(float peakL, float peakR, float rmsL, float rmsR, float clipAmount)
 {
-    levelL_ = juce::jlimit(0.0f, 1.0f, peakL);
-    levelR_ = juce::jlimit(0.0f, 1.0f, peakR);
+    peakL_ = juce::jlimit(0.0f, 1.5f, peakL);
+    peakR_ = juce::jlimit(0.0f, 1.5f, peakR);
+    rmsL_ = juce::jlimit(0.0f, 1.5f, rmsL);
+    rmsR_ = juce::jlimit(0.0f, 1.5f, rmsR);
+    clipAmt_ = juce::jlimit(0.0f, 1.0f, clipAmount);
+
+    if (peakL_ >= holdL_)
+    {
+        holdL_ = peakL_;
+        holdTimerL_ = 48; // ~1.6 s at 30 Hz
+    }
+    else if (holdTimerL_ > 0)
+    {
+        --holdTimerL_;
+    }
+    else
+    {
+        holdL_ *= 0.92f;
+    }
+
+    if (peakR_ >= holdR_)
+    {
+        holdR_ = peakR_;
+        holdTimerR_ = 48;
+    }
+    else if (holdTimerR_ > 0)
+    {
+        --holdTimerR_;
+    }
+    else
+    {
+        holdR_ *= 0.92f;
+    }
+
+    if (peakL_ >= 0.985f || peakR_ >= 0.985f || clipAmt_ > 0.12f)
+        clipLatched_ = true;
+
     repaint();
+}
+
+void LedBarMeterComponent::resetHold()
+{
+    holdL_ = peakL_;
+    holdR_ = peakR_;
+    holdTimerL_ = 0;
+    holdTimerR_ = 0;
+    clipLatched_ = false;
+    repaint();
+}
+
+void LedBarMeterComponent::mouseDown(const juce::MouseEvent&)
+{
+    resetHold();
+    if (onResetClicked)
+        onResetClicked();
 }
 
 void LedBarMeterComponent::paint(juce::Graphics& g)
 {
     const auto b = getLocalBounds().toFloat().reduced(1.0f);
-    g.setColour(juce::Colour(0xff0b0f0c));
+    g.setColour(juce::Colour(0xff0a0e0b));
     g.fillRoundedRectangle(b, 3.0f);
-    g.setColour(Palette::kPanelBevelLight.withAlpha(0.45f));
+    g.setColour(Palette::kPanelBevelLight.withAlpha(0.5f));
     g.drawRoundedRectangle(b, 3.0f, 0.8f);
 
-    constexpr int numSegs = 12;
-    const float colW = (b.getWidth() - 9.0f) * 0.5f;
-    const float segGap = 1.5f;
-    const float segH = (b.getHeight() - 6.0f - segGap * (numSegs - 1)) / numSegs;
+    // Top CLIP LED cap
+    const auto clipRect = juce::Rectangle<float>(b.getX() + 3.0f, b.getY() + 3.0f, b.getWidth() - 6.0f, 7.0f);
+    const bool clipHot = clipLatched_ || (clipAmt_ > 0.06f);
+    g.setColour(clipHot ? Palette::kWarnRed : Palette::kWarnRed.withAlpha(0.14f));
+    g.fillRoundedRectangle(clipRect, 1.5f);
+    if (clipHot)
+    {
+        g.setColour(Palette::kIvory);
+        g.setFont(makeRetroFont(6.5f, true));
+        g.drawText("CLIP", clipRect.toNearestInt(), juce::Justification::centred, false);
+    }
 
-    auto drawCol = [&](float x, float lvl) {
-        const float db = (lvl > 1.0e-5f) ? (20.0f * std::log10(lvl)) : -60.0f;
-        const float norm = juce::jlimit(0.0f, 1.0f, (db + 42.0f) / 45.0f);
-        const int lit = static_cast<int>(std::lround(norm * numSegs));
+    // Meter bar region (between CLIP cap and bottom L/R labels)
+    const float barTop = clipRect.getBottom() + 3.0f;
+    const float barBottom = b.getBottom() - 12.0f;
+    const float barH = std::max(10.0f, barBottom - barTop);
+
+    constexpr int numSegs = 14;
+    const float colW = (b.getWidth() - 11.0f) * 0.5f;
+    const float segGap = 1.4f;
+    const float segH = (barH - segGap * (numSegs - 1)) / numSegs;
+
+    auto toNorm = [](float lin) -> float {
+        const float db = (lin > 1.0e-5f) ? (20.0f * std::log10(lin)) : -60.0f;
+        return juce::jlimit(0.0f, 1.0f, (db + 48.0f) / 48.0f); // -48..0 dBFS
+    };
+
+    auto drawCol = [&](float x, float peak, float rms, float hold) {
+        const int rmsLit = static_cast<int>(std::lround(toNorm(rms) * numSegs));
+        const int peakLit = static_cast<int>(std::lround(toNorm(peak) * numSegs));
+        const int holdSeg = (hold > 1.0e-4f)
+                          ? juce::jlimit(0, numSegs - 1, static_cast<int>(std::floor(toNorm(hold) * (numSegs - 0.01f))))
+                          : -1;
 
         for (int i = 0; i < numSegs; ++i)
         {
-            const float y = b.getBottom() - 3.0f - segH - static_cast<float>(i) * (segH + segGap);
-            const juce::Colour onCol = (i >= 10) ? Palette::kWarnRed
-                                     : (i >= 7)  ? Palette::kLedAmber
+            const float y = barBottom - segH - static_cast<float>(i) * (segH + segGap);
+            const juce::Colour onCol = (i >= 12) ? Palette::kWarnRed
+                                     : (i >= 9)  ? Palette::kLedAmber
                                                  : Palette::kPhosphor;
-            g.setColour(i < lit ? onCol : onCol.withAlpha(0.12f));
+
+            if (i < rmsLit)
+                g.setColour(onCol); // Solid bright = RMS loudness body
+            else if (i < peakLit)
+                g.setColour(onCol.withAlpha(0.45f)); // Translucent = instantaneous Peak above RMS
+            else
+                g.setColour(onCol.withAlpha(0.10f));
+
             g.fillRoundedRectangle(x, y, colW, segH, 1.0f);
+
+            if (i == holdSeg)
+            {
+                g.setColour(i >= 12 ? Palette::kWarnRed : Palette::kIvory);
+                g.fillRect(x, y, colW, 1.6f);
+            }
         }
     };
 
-    drawCol(b.getX() + 3.0f, levelL_);
-    drawCol(b.getX() + 6.0f + colW, levelR_);
+    const float xL = b.getX() + 3.5f;
+    const float xR = b.getRight() - 3.5f - colW;
+    drawCol(xL, peakL_, rmsL_, holdL_);
+    drawCol(xR, peakR_, rmsR_, holdR_);
+
+    // Subtle L / R labels at bottom
+    g.setColour(Palette::kIvoryMuted);
+    g.setFont(makeRetroFont(7.2f, true));
+    g.drawText("L", static_cast<int>(xL), static_cast<int>(barBottom + 1.0f), static_cast<int>(colW), 10,
+               juce::Justification::centred, false);
+    g.drawText("R", static_cast<int>(xR), static_cast<int>(barBottom + 1.0f), static_cast<int>(colW), 10,
+               juce::Justification::centred, false);
+}
+
+// ============================================================================
+// OutputTelemetryDisplay (CRT Digital PEAK / RMS / CREST / AUTO-GAIN Strip)
+// ============================================================================
+void OutputTelemetryDisplay::setTelemetry(float peakLinear,
+                                          float rmsLinear,
+                                          float autoGainDb,
+                                          float clipAmount,
+                                          bool autoGainOn,
+                                          bool softClipOn)
+{
+    peakInstDb_ = (peakLinear > 1.0e-5f) ? (20.0f * std::log10(peakLinear)) : -60.0f;
+    rmsDb_ = (rmsLinear > 1.0e-5f) ? (20.0f * std::log10(rmsLinear)) : -60.0f;
+    autoGainDb_ = autoGainDb;
+    clipAmt_ = clipAmount;
+    autoGainOn_ = autoGainOn;
+    softClipOn_ = softClipOn;
+
+    if (peakInstDb_ >= peakHoldDb_)
+    {
+        peakHoldDb_ = peakInstDb_;
+        peakHoldTimer_ = 60; // ~2.0 s hold at 30 Hz
+    }
+    else if (peakHoldTimer_ > 0)
+    {
+        --peakHoldTimer_;
+    }
+    else
+    {
+        peakHoldDb_ = std::max(peakInstDb_, peakHoldDb_ - 0.65f);
+    }
+
+    if (peakInstDb_ >= -0.25f || clipAmt_ > 0.12f)
+        clipLatched_ = true;
+
+    repaint();
+}
+
+void OutputTelemetryDisplay::resetHold()
+{
+    peakHoldDb_ = peakInstDb_;
+    peakHoldTimer_ = 0;
+    clipLatched_ = false;
+    repaint();
+}
+
+void OutputTelemetryDisplay::mouseDown(const juce::MouseEvent&)
+{
+    resetHold();
+    if (onResetClicked)
+        onResetClicked();
+}
+
+void OutputTelemetryDisplay::paint(juce::Graphics& g)
+{
+    const auto b = getLocalBounds().toFloat().reduced(0.5f);
+    g.setColour(Palette::kLcdBg);
+    g.fillRoundedRectangle(b, 3.0f);
+    drawCrtScanlines(g, b);
+    g.setColour(clipLatched_ ? Palette::kWarnRed.withAlpha(0.85f) : Palette::kPhosphorDim.withAlpha(0.75f));
+    g.drawRoundedRectangle(b, 3.0f, 0.9f);
+
+    const auto formatDb = [](float db) -> juce::String {
+        if (db <= -59.0f)
+            return "-inf";
+        return (db >= 0.0f ? "+" : "") + juce::String(db, 1);
+    };
+
+    const int x = static_cast<int>(b.getX()) + 7;
+    const int halfW = (static_cast<int>(b.getWidth()) - 14) / 2;
+    const int y0 = static_cast<int>(b.getY()) + 2;
+    const int y1 = y0 + 13;
+
+    g.setFont(makeRetroFont(8.4f, true));
+
+    // Row 1 Left: PEAK (hold)
+    const bool hotPeak = peakHoldDb_ >= -0.6f;
+    g.setColour(hotPeak ? Palette::kWarnRed : Palette::kIvory);
+    g.drawText("PK " + formatDb(peakHoldDb_) + " dB", x, y0, halfW, 13, juce::Justification::centredLeft, false);
+
+    // Row 1 Right: RMS loudness
+    g.setColour(Palette::kPhosphorBright);
+    g.drawText("RMS " + formatDb(rmsDb_) + " dB", x + halfW, y0, halfW, 13, juce::Justification::centredRight, false);
+
+    // Row 2 Left: CREST factor (Peak - RMS punch)
+    const bool hasSig = (rmsDb_ > -52.0f && peakInstDb_ > -52.0f);
+    const float crestDb = hasSig ? juce::jlimit(0.0f, 36.0f, peakInstDb_ - rmsDb_) : 0.0f;
+    g.setColour(Palette::kIvoryMuted);
+    g.drawText(hasSig ? ("CREST " + juce::String(crestDb, 1) + " dB") : "CREST --.- dB",
+               x, y1, halfW + 4, 13, juce::Justification::centredLeft, false);
+
+    // Row 2 Right: Soft-Clip activity or live Auto-Gain trim
+    if (clipAmt_ > 0.06f && softClipOn_)
+    {
+        g.setColour(Palette::kLedAmber);
+        g.drawText("SOFT CEIL", x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
+    }
+    else if (autoGainOn_)
+    {
+        const juce::String agTxt = "AUTO " + juce::String(autoGainDb_ >= 0.0f ? "+" : "") + juce::String(autoGainDb_, 1) + "dB";
+        g.setColour(std::abs(autoGainDb_) > 0.3f ? Palette::kPhosphor : Palette::kIvoryMuted);
+        g.drawText(agTxt, x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
+    }
+    else
+    {
+        g.setColour(Palette::kIvoryDim);
+        g.drawText("AUTO OFF", x + halfW, y1, halfW, 13, juce::Justification::centredRight, false);
+    }
 }
 
 // ============================================================================

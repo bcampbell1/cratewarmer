@@ -11,7 +11,7 @@ namespace cratewarmer
 namespace
 {
 constexpr int kMaxSupportedChannels = 2;
-constexpr int kStateSchemaVersion = 7;
+constexpr int kStateSchemaVersion = 8;
 } // namespace
 
 CratewarmerAudioProcessor::CratewarmerAudioProcessor()
@@ -26,6 +26,8 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     mixParam_ = apvts_.getRawParameterValue(params::kMix);
     bypassParam_ = apvts_.getRawParameterValue(params::kBypass);
     routingParam_ = apvts_.getRawParameterValue(params::kRouting);
+    autoGainParam_ = apvts_.getRawParameterValue(params::kAutoGain);
+    softClipParam_ = apvts_.getRawParameterValue(params::kSoftClip);
 
     macroTextureParam_ = apvts_.getRawParameterValue(params::kMacroTexture);
     macroWarmthParam_ = apvts_.getRawParameterValue(params::kMacroWarmth);
@@ -143,6 +145,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
             "Clean Color"
         },
         0));
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kAutoGain, 1 }, "Auto Gain", true));
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kSoftClip, 1 }, "Soft Clip", true));
 
     // Global Post-Chain Controls (independent of module power switches; clean/neutral by default!)
     layout.push_back(pctParam(params::kMacroTexture, "Texture", 0.50f));
@@ -302,6 +306,8 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
     p.bypassed = loadParam(bypassParam_, 0.0f) >= 0.5f;
     p.routing = static_cast<dsp::RoutingConfig>(
         juce::jlimit(0, 5, static_cast<int>(std::lround(loadParam(routingParam_, 0.0f)))));
+    p.autoGain = loadParam(autoGainParam_, 1.0f) >= 0.5f;
+    p.softClip = loadParam(softClipParam_, 1.0f) >= 0.5f;
 
     p.macros.texture = loadParam(macroTextureParam_, 0.50f);
     p.macros.warmth = loadParam(macroWarmthParam_, 0.0f);

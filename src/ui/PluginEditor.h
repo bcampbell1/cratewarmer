@@ -89,7 +89,12 @@ private:
 
     ui::VuMeterComponent vuL_{ "L" };
     ui::VuMeterComponent vuR_{ "R" };
+    ui::OutputTelemetryDisplay outputTelemetry_;
     ui::LedBarMeterComponent ledMeter_;
+    juce::ToggleButton autoGainBtn_{ "AUTO GAIN" };
+    juce::ToggleButton softClipBtn_{ "SOFT CLIP" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> autoGainAtt_;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> softClipAtt_;
     juce::Slider inputTrimSlider_;
     juce::Slider outputGainSlider_;
     juce::Label inputTrimLabel_{ {}, "INPUT" };

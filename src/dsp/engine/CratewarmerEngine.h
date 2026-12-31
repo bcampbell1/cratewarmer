@@ -41,9 +41,13 @@ struct MeterSnapshot
 {
     float peakL = 0.0f;
     float peakR = 0.0f;
+    float rmsL = 0.0f;
+    float rmsR = 0.0f;
     float vuL = 0.0f;
     float vuR = 0.0f;
     float grDb = 0.0f;
+    float autoGainDb = 0.0f;
+    float clipAmount = 0.0f;
 };
 
 /**
@@ -63,6 +67,8 @@ public:
         float outputGainDb = 0.0f;
         float mix = 1.0f;
         bool bypassed = false;
+        bool autoGain = true;
+        bool softClip = true;
 
         RoutingConfig routing = RoutingConfig::ClassicConsole;
         MacroParams macros{};
@@ -90,9 +96,13 @@ public:
         return {
             peakL_.load(std::memory_order_relaxed),
             peakR_.load(std::memory_order_relaxed),
+            rmsL_.load(std::memory_order_relaxed),
+            rmsR_.load(std::memory_order_relaxed),
             vuL_.load(std::memory_order_relaxed),
             vuR_.load(std::memory_order_relaxed),
-            dynamics_.getGainReductionDb()
+            dynamics_.getGainReductionDb(),
+            autoGainDb_.load(std::memory_order_relaxed),
+            clipAmount_.load(std::memory_order_relaxed)
         };
     }
 
@@ -140,14 +150,29 @@ private:
 
     double vuCoeff_ = 0.99;
     double peakDecayCoeff_ = 0.999;
+    double rmsCoeff_ = 0.999;
+    double autoGainEnvCoeff_ = 0.999;
+    double autoGainSmoothCoeff_ = 0.999;
+    double clipDecayCoeff_ = 0.999;
+
     double vuStateL_ = 0.0;
     double vuStateR_ = 0.0;
     double peakStateL_ = 0.0;
     double peakStateR_ = 0.0;
+    double rmsPowerL_ = 0.0;
+    double rmsPowerR_ = 0.0;
+    double inPowerState_ = 0.0;
+    double wetPowerState_ = 0.0;
+    double autoGainLinear_ = 1.0;
+    double clipState_ = 0.0;
 
     std::atomic<float> peakL_{ 0.0f };
     std::atomic<float> peakR_{ 0.0f };
+    std::atomic<float> rmsL_{ 0.0f };
+    std::atomic<float> rmsR_{ 0.0f };
     std::atomic<float> vuL_{ 0.0f };
     std::atomic<float> vuR_{ 0.0f };
+    std::atomic<float> autoGainDb_{ 0.0f };
+    std::atomic<float> clipAmount_{ 0.0f };
 };
 } // namespace cratewarmer::dsp
