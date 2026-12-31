@@ -76,7 +76,7 @@ Each module has its own independent DSP class (no cross-module hidden state), pe
 
 ## 4. Visual Identity & Reference Alignment
 
-Reference asset: [chonkbox-interface-reference.png.png](file:///Users/bcampbellcraven/Development/CHONKBOX/references/images/chonkbox-interface-reference.png.png)
+Reference asset: [chonkbox-interface-reference.png.png](../references/images/chonkbox-interface-reference.png.png)
 
 ### Visual Principles (Confirmed)
 - Dark charcoal and black hardware chassis panels with brushed metal detailing and corner hardware fasteners.

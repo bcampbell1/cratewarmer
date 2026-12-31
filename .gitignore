@@ -8,6 +8,8 @@ builds/
 build/
 cmake-build-*/
 CMakeUserPresets.json
+release_pkg/
+*.zip
 
 # External fetched/downloaded binaries and local tools
 tools/

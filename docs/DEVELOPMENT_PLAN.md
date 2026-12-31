@@ -111,7 +111,7 @@ Do **not** install software or change system settings until approved:
 
 ## Phase 5 — Hardware-Inspired Interface
 
-**Goal:** Build the custom `CRATEWARMER` hardware GUI faithfully inspired by [chonkbox-interface-reference.png.png](file:///Users/bcampbellcraven/Development/CHONKBOX/references/images/chonkbox-interface-reference.png.png) while strictly honoring `AGENTS.md`.
+**Goal:** Build the custom `CRATEWARMER` hardware GUI faithfully inspired by [chonkbox-interface-reference.png.png](../references/images/chonkbox-interface-reference.png.png) while strictly honoring `AGENTS.md`.
 
 ### Tasks
 - Ensure header displays **`CRATEWARMER`** uppercase with **NO tagline**.
