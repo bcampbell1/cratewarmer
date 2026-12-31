@@ -11,18 +11,18 @@ Cross-platform audio effect plugin (macOS VST3 / AUv2 / Standalone, Windows VST3
 
 ### Pre-Chain Vintage Pitch & Tune Section (0% CPU & 0 Latency When OFF)
 - **Live CRT Key Detector** — 4x-decimated chroma estimator displaying real-time musical key estimates (`est: c min`)
-- **Grain Mode** — Classic vintage hardware-sampler granular pitch shifter (`±12 st`, `±50 cents` vinyl fine tuning, formant tilt)
-- **Clean Mode** — 1024-pt STFT phase vocoder with true spectral-envelope formant preservation and independent formant shifting (chipmunk soul to chopped-and-screwed)
-- **Mono Auto-Tune Mode** — YIN pitch detector with sub-cent parabolic interpolation snapping vocals, vocal chops, and 808s to selectable **Key** + **Scale** (`Chromatic`, `Major`, `Minor`, `Minor Pentatonic`) with adjustable **Retune Speed** (`4–95 ms`) and live horizontal CRT cents needle
+- **Grain Mode** — WSOLA cross-correlated vintage hardware-sampler pitch shifter (`±12 st`, `±50 cents` vinyl fine tuning, formant tilt)
+- **Clean Mode** — 2048-pt zero-phase Identity Phase-Locked STFT vocoder with true spectral-envelope formant preservation and independent formant shifting (chipmunk soul to chopped-and-screwed)
+- **Mono Auto-Tune Mode** — Band-limited YIN pitch detector with 3-frame median filtering, ±18 cent scale-note hysteresis, and pitch-synchronous WSOLA snapping vocals, vocal chops, and 808s to selectable **Key** + **Scale** (`Chromatic`, `Major`, `Minor`, `Minor Pentatonic`) with adjustable **Retune Speed** and live horizontal cents needle
 
 ### 6 Processing Modules (All OFF by Default)
-1. **Tape** — Studio, Vintage, and Saturated tape personalities at 7.5 / 15 / 30 ips with open high-end balance, bias, drive, head-bump emphasis, harmonics, compression, and parallel mix.
+1. **Tape** — Studio, Vintage, and Saturated tape personalities at 7.5 / 15 / 30 ips with `-6.0` to `+24.0 dB` analog input drive, open high-end balance, bias, head-bump emphasis, harmonics, compression, and phase-aligned parallel mix.
 2. **Sampler** — Three vintage sampler models with configurable bit depth, sample rate, one-click native **`snap`** button, reconstruction filtering, aliasing, quantization style, and **45→33 RPM pitch-down `resmpl`** clock-foldover artifact (with live post-sampler waveform CRT & semitone cue):
    - **E-mu SP-1200** (`26,040 Hz` 12-bit linear, ZOH aliasing, studio-level calibrated Out 1–2 `SSM2044`-inspired dynamic 4-pole filter, Out 3–6 static LPF, or raw Out 7–8)
    - **Akai MPC60** (`40 kHz` 12-bit non-linear companding model, `L4003` pre/de-emphasis stage)
    - **Akai S950** (variable `7.5–48 kHz` 12-bit linear, 6th-order Butterworth `MF6-50` reconstruction filter)
    > *Hardware modeling note: Public primary documentation does not include the exact Akai MPC60 factory companding ROM table or every SP-1200 static output R/C cutoff value; those stages use documented, tunable approximations rather than claiming bit-identical hardware ROM clones.*
-3. **Saturation** — Tube, Transformer, Transistor, and Console models (`2x` standard, upgrades to `4x` in `hq 4x`) with independent even/odd harmonic shaping and mix.
+3. **Saturation** — Tube, Transformer, Transistor, and Console models (`2x` standard, upgrades to `4x` in `hq 4x`) with `-6.0` to `+24.0 dB` analog input drive, independent even/odd harmonic shaping, and phase-aligned parallel mix.
 4. **Tone** — Pre / Post / Split 3-band EQ with **sweepable mid frequency** (`200 Hz – 4.5 kHz`, draggable horizontally & vertically on the live 24-band CRT spectrum), HPF, **resonant LPF (`200 Hz – 20 kHz` + `Q` resonance)**, low emphasis, and high-frequency softening.
 5. **Dynamics** — Compressor with independent threshold (`comp`), selectable **ratio (`2:1`, `4:1`, `8:1`, `smash`)**, selectable **sidechain HPF (`off`, `90 Hz`, `180 Hz`)**, **external sidechain bus** input (`ext`), attack, release, density (oversampled in `hq`), parallel mix, and gain-reduction metering (0–20 dB).
 6. **Movement** — Phase-aligned, mono-tight wow, flutter, drift (clean parallel dry/wet alignment + host PDC), selectable vintage noise textures (**tape hiss**, **vinyl crackle**, **crate dust**, **amp hum**) with signal-following auto-ducking, clock instability jitter (linked to Sampler), width, and deterministic seed.
@@ -30,7 +30,7 @@ Cross-platform audio effect plugin (macOS VST3 / AUv2 / Standalone, Windows VST3
 ### Always-Active Post-Chain Global Strip
 Runs after the 6 modules even when every module is turned `OFF`:
 - **TEXTURE** (`WARM` ↔ `GRIT`), **WARMTH**, **CRUNCH**, **WEIGHT** (~68 Hz bump), **TONE** (dark ↔ bright tilt), and phase-aligned global **MIX**
-- **4 Independent, Stackable Creative FX** with **DAW Host Tempo Sync** (`free`, `1/16`, `1/8`, `1/8d`, `1/4`) and selectable **`hq 1x / 2x / 4x`** anti-aliased oversampling:
+- **4 Independent, Stackable Creative FX** with **`free | sync` FX Timing** (rotary **`40–1000 ms`** free delay knob or DAW BPM divisions `1/16`, `1/8`, `1/8d`, `1/4`, `1/2`) and selectable **`hq 1x | 2x | 4x`** anti-aliased oversampling:
   - **GHOST** — Crossfaded micro-reverse swells (free or synced to host BPM)
   - **RING** — Warm sine ring-modulator with musical Hz + note readout (e.g., `440 hz (a4)`)
   - **WARP** — 4-stage liquid allpass phase disperser + smooth sinusoidal wavefolder (tempo-syncable LFO)
@@ -43,14 +43,14 @@ Runs after the 6 modules even when every module is turned `OFF`:
 - **Undo / Redo** history (`Cmd+Z` / `Cmd+Shift+Z`), **`hq 1x | 2x | 4x`** oversampling switch, **`reset`** to `init - clean`, and **A / B** comparison slots
 - Matching MPC60 II **Preset Browser** overlay (**38 gain-staged factory presets** across 10 studio-role categories + live search), custom **Save Preset** dialog, and **About** window
 - Hover **helper tooltips** on every control; drag for live numeric value popups; double-click to reset; Shift-drag for fine control
-- Studio-calibrated dual analog VU meters (`0 vu = -18 dbfs`, clickable `-18v` badge cycles `-18 / -14 / -12 db`), **RMS + Peak + Peak-Hold** stereo LED meter, live teal-slate output telemetry (`pk`, `rms`, `crest`, `auto`), **`auto`**, **`clip`**, 3-way icon **`st | sub | m`** stereo mode, vertical `in`/`out` faders, and UI scale dropdown (`85%` / `100%` / `115%`)
+- Studio-calibrated dual analog VU meters (`0 vu = -18 dbfs`, clickable `-18v` badge cycles `-18 / -14 / -12 db`), **RMS + Peak + Peak-Hold** stereo LED meter, live teal-slate output telemetry (`pk`, `rms`, `crest`, `pnch`/`0db`), 3-way **`off | punch | 0db`** Auto-Gain, **`clip`**, 3-way icon **`st | sub | m`** stereo mode, vertical `in`/`out` faders, and UI scale dropdown (`85%` / `100%` / `115%`)
 
 ## Installing Pre-Built Plugins
 
 Download the release `.zip` for your OS from the [Releases](https://github.com/bcampbell1/cratewarmer/releases) page.
 
 ### macOS (Universal `arm64` + `x86_64`)
-1. Unzip `CRATEWARMER-v0.2.0-macOS-Universal.zip`.
+1. Unzip `CRATEWARMER-v0.3.0-macOS-Universal.zip`.
 2. Copy the bundles into your system plugin folders:
    - `CRATEWARMER.vst3` → `/Library/Audio/Plug-Ins/VST3/`
    - `CRATEWARMER.component` → `/Library/Audio/Plug-Ins/Components/`
@@ -63,7 +63,7 @@ Download the release `.zip` for your OS from the [Releases](https://github.com/b
 5. Load **Crates → CRATEWARMER** (AUv2 or VST3).
 
 ### Windows (64-bit)
-1. Unzip `CRATEWARMER-v0.2.0-Windows-x64.zip`.
+1. Unzip `CRATEWARMER-v0.3.0-Windows-x64.zip`.
 2. Copy `CRATEWARMER.vst3` into:
    ```text
    C:\Program Files\Common Files\VST3\
@@ -72,7 +72,7 @@ Download the release `.zip` for your OS from the [Releases](https://github.com/b
    *(You can also run `CRATEWARMER.exe` directly as a standalone app.)*
 
 ### Linux (64-bit)
-1. Unzip `CRATEWARMER-v0.2.0-Linux-x64.zip`.
+1. Unzip `CRATEWARMER-v0.3.0-Linux-x64.zip`.
 2. Copy the plugin bundle(s) into your user plugin folder(s):
    - `CRATEWARMER.vst3` → `~/.vst3/`
    - `CRATEWARMER.lv2` → `~/.lv2/`
