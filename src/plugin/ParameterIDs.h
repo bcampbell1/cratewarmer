@@ -91,4 +91,14 @@ inline constexpr const char* kMovNoiseFlavor = "mov_noise_flavor";
 inline constexpr const char* kMovClockInstab = "mov_clock_instab";
 inline constexpr const char* kMovWidth = "mov_width";
 inline constexpr const char* kMovSeed = "mov_seed";
+
+// Pre-Chain Pitch & Tune Section
+inline constexpr const char* kPitchEnabled = "pitch_enabled";
+inline constexpr const char* kPitchMode = "pitch_mode";
+inline constexpr const char* kPitchSemitones = "pitch_semitones";
+inline constexpr const char* kPitchCents = "pitch_cents";
+inline constexpr const char* kPitchFormant = "pitch_formant";
+inline constexpr const char* kPitchKey = "pitch_key";
+inline constexpr const char* kPitchScale = "pitch_scale";
+inline constexpr const char* kPitchRetune = "pitch_retune";
 } // namespace cratewarmer::params

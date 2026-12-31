@@ -66,15 +66,16 @@ void CratewarmerEngine::prepare(double sampleRate, int maxBlockSize, int maxChan
     tone_.prepare(sampleRate_);
     dynamics_.prepare(sampleRate_);
     movement_.prepare(sampleRate_);
+    pitchTune_.prepare(sampleRate_);
     globalPost_.prepare(sampleRate_);
     sideBassHpf1_.prepare(sampleRate_);
     sideBassHpf2_.prepare(sampleRate_);
     sideBassHpf1_.setCutoffHz(140.0);
     sideBassHpf2_.setCutoffHz(140.0);
 
-    // Pre-allocate dry-path alignment ring buffer (covers up to ~64 ms, zero RT allocations).
-    const int minDrySamples = static_cast<int>(std::ceil(sampleRate_ * 0.064)) + 16;
-    const int dryBufSize = nextPowerOfTwo(std::max(256, minDrySamples));
+    // Pre-allocate dry-path alignment ring buffer (covers Movement + PitchTune latency up to 192 kHz, zero RT allocs).
+    const int minDrySamples = static_cast<int>(std::ceil(sampleRate_ * 0.080)) + PitchTuneModule::kFftSize + 64;
+    const int dryBufSize = nextPowerOfTwo(std::max(2048, minDrySamples));
     dryDelayMask_ = dryBufSize - 1;
     for (size_t ch = 0; ch < 2; ++ch)
         dryDelayBuf_[ch].assign(static_cast<size_t>(dryBufSize), 0.0f);
@@ -129,6 +130,7 @@ void CratewarmerEngine::reset() noexcept
     tone_.reset();
     dynamics_.reset();
     movement_.reset();
+    pitchTune_.reset();
     globalPost_.reset();
     sideBassHpf1_.reset();
     sideBassHpf2_.reset();
@@ -186,6 +188,7 @@ void CratewarmerEngine::setParams(const Params& params) noexcept
     dynParams.hqMode = params.hqMode;
     dynamics_.setParams(dynParams);
     movement_.setParams(params.movement);
+    pitchTune_.setParams(params.pitchTune);
 
     GlobalPostParams post;
     post.texture = params.macros.texture;
@@ -307,7 +310,8 @@ void CratewarmerEngine::process(float* const* channelData,
     const int channelsToProcess = std::min(numChannels, maxChannels_);
 
     const bool anyProcessingActive =
-        currentParams_.tape.enabled || currentParams_.sampler.enabled
+        currentParams_.pitchTune.enabled
+        || currentParams_.tape.enabled || currentParams_.sampler.enabled
         || currentParams_.saturation.enabled || currentParams_.tone.enabled
         || currentParams_.dynamics.enabled || currentParams_.movement.enabled
         || std::abs(currentParams_.macros.texture - 0.5f) > 1.0e-4f
@@ -321,7 +325,7 @@ void CratewarmerEngine::process(float* const* channelData,
         || std::abs(currentParams_.macros.tone - 0.5f) > 1.0e-4f
         || std::abs(currentParams_.inputGainDb) > 1.0e-3f;
 
-    const int dryDelaySamples = movement_.getLatencySamples();
+    const int dryDelaySamples = getLatencySamples();
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
@@ -358,6 +362,9 @@ void CratewarmerEngine::process(float* const* channelData,
             wetSamples[idx] = rawDry * inGain;
         }
         dryWritePos_ = (dryWritePos_ + 1) & dryDelayMask_;
+
+        // Pre-chain Vintage Pitch & Tune section (0% CPU & 0 latency when disabled).
+        pitchTune_.processFrame(wetSamples, channelsToProcess);
 
         tonePreRan_ = false;
         if (currentParams_.tone.enabled && currentParams_.tone.placement != TonePlacement::Post)

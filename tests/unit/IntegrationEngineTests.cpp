@@ -808,3 +808,129 @@ TEST_CASE("Phase 2: Tone resonant LPF, sweepable mid, Dynamics ratio/SC/extSC, a
         REQUIRE(rmsDiff(g90, g140) > 0.01);
     }
 }
+
+TEST_CASE("Phase 3: PitchTune Grain/Clean pitch shifting, Mono Auto-Tune snap, and live Key Detector", "[dsp][phase3][pitch]")
+{
+    constexpr double fs = 48000.0;
+
+    auto estimateDominantHz = [&](const std::vector<float>& sig, int start, int len, double minHz, double maxHz) {
+        double bestHz = minHz;
+        double bestMag = -1.0;
+        for (double hz = minHz; hz <= maxHz; hz += 2.0)
+        {
+            double re = 0.0, im = 0.0;
+            for (int i = 0; i < len; ++i)
+            {
+                const double w = 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(len - 1)));
+                const double ang = 2.0 * std::numbers::pi * hz * static_cast<double>(i) / fs;
+                const double v = static_cast<double>(sig[static_cast<size_t>(start + i)]) * w;
+                re += v * std::cos(ang);
+                im -= v * std::sin(ang);
+            }
+            const double m = std::hypot(re, im);
+            if (m > bestMag)
+            {
+                bestMag = m;
+                bestHz = hz;
+            }
+        }
+        return bestHz;
+    };
+
+    // 1. Disabled PitchTune is strictly zero latency & bit-exact pass-through.
+    {
+        PitchTuneModule pt;
+        pt.prepare(fs);
+        PitchTuneParams p;
+        p.enabled = false;
+        p.semitones = 7.0f;
+        pt.setParams(p);
+        REQUIRE(pt.getLatencySamples() == 0);
+        std::array<float, 2> f{ 0.37f, -0.21f };
+        pt.processFrame(f, 2);
+        REQUIRE(f[0] == Approx(0.37f));
+        REQUIRE(f[1] == Approx(-0.21f));
+    }
+
+    // 2. Grain & Clean modes shift a 220 Hz tone up +7 semitones (~329.6 Hz) accurately.
+    for (PitchMode mode : { PitchMode::Grain, PitchMode::Clean })
+    {
+        PitchTuneModule pt;
+        pt.prepare(fs);
+        PitchTuneParams p;
+        p.enabled = true;
+        p.mode = mode;
+        p.semitones = 7.0f;
+        pt.setParams(p);
+        pt.reset();
+        REQUIRE(pt.getLatencySamples() > 0);
+
+        constexpr int total = 12000;
+        std::vector<float> out(total);
+        for (int i = 0; i < total; ++i)
+        {
+            const float x = 0.4f * std::sin(2.0f * std::numbers::pi_v<float> * 220.0f * static_cast<float>(i) / static_cast<float>(fs));
+            std::array<float, 2> f{ x, x };
+            pt.processFrame(f, 2);
+            REQUIRE(std::isfinite(f[0]));
+            out[static_cast<size_t>(i)] = f[0];
+        }
+
+        const double peakHz = estimateDominantHz(out, 4000, 4096, 180.0, 420.0);
+        const double expectedHz = 220.0 * std::pow(2.0, 7.0 / 12.0); // ~329.63 Hz
+        REQUIRE(std::abs(peakHz - expectedHz) < 12.0);
+    }
+
+    // 3. Mono Auto-Tune snaps an off-pitch 452 Hz note (+46 cents sharp of A4) to 440 Hz (A4) in A Minor.
+    {
+        PitchTuneModule pt;
+        pt.prepare(fs);
+        PitchTuneParams p;
+        p.enabled = true;
+        p.mode = PitchMode::Tune;
+        p.key = 9; // A
+        p.scale = PitchScale::Minor;
+        p.retune = 1.0f; // fast snap
+        pt.setParams(p);
+        pt.reset();
+
+        constexpr int total = 16000;
+        std::vector<float> out(total);
+        for (int i = 0; i < total; ++i)
+        {
+            const float x = 0.45f * std::sin(2.0f * std::numbers::pi_v<float> * 452.0f * static_cast<float>(i) / static_cast<float>(fs));
+            std::array<float, 2> f{ x, x };
+            pt.processFrame(f, 2);
+            out[static_cast<size_t>(i)] = f[0];
+        }
+
+        const double peakHz = estimateDominantHz(out, 8000, 4096, 390.0, 490.0);
+        REQUIRE(std::abs(peakHz - 440.0) < 10.0);
+        const auto tel = pt.getTelemetry();
+        REQUIRE(tel.tuneOutMidi == 69); // A4
+    }
+
+    // 4. Live Chroma Key Detector identifies a C Minor triad (C4 + Eb4 + G4).
+    {
+        PitchTuneModule pt;
+        pt.prepare(fs);
+        PitchTuneParams p;
+        p.enabled = true;
+        p.mode = PitchMode::Clean;
+        pt.setParams(p);
+        pt.reset();
+
+        for (int i = 0; i < 24000; ++i)
+        {
+            const float t = static_cast<float>(i) / static_cast<float>(fs);
+            const float x = 0.25f * std::sin(2.0f * std::numbers::pi_v<float> * 261.63f * t)
+                          + 0.25f * std::sin(2.0f * std::numbers::pi_v<float> * 311.13f * t)
+                          + 0.25f * std::sin(2.0f * std::numbers::pi_v<float> * 392.00f * t);
+            std::array<float, 2> f{ x, x };
+            pt.processFrame(f, 2);
+        }
+        const auto tel = pt.getTelemetry();
+        REQUIRE(tel.detectedKey == 0); // C
+        REQUIRE(tel.detectedMinor == true);
+    }
+}

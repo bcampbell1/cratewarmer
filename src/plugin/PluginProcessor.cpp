@@ -131,6 +131,15 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     movWidthParam_ = apvts_.getRawParameterValue(params::kMovWidth);
     movSeedParam_ = apvts_.getRawParameterValue(params::kMovSeed);
 
+    pitchEnabledParam_ = apvts_.getRawParameterValue(params::kPitchEnabled);
+    pitchModeParam_ = apvts_.getRawParameterValue(params::kPitchMode);
+    pitchSemitonesParam_ = apvts_.getRawParameterValue(params::kPitchSemitones);
+    pitchCentsParam_ = apvts_.getRawParameterValue(params::kPitchCents);
+    pitchFormantParam_ = apvts_.getRawParameterValue(params::kPitchFormant);
+    pitchKeyParam_ = apvts_.getRawParameterValue(params::kPitchKey);
+    pitchScaleParam_ = apvts_.getRawParameterValue(params::kPitchScale);
+    pitchRetuneParam_ = apvts_.getRawParameterValue(params::kPitchRetune);
+
     slotAState_ = apvts_.copyState();
     slotBState_ = apvts_.copyState();
 }
@@ -348,6 +357,42 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
     layout.push_back(std::make_unique<juce::AudioParameterInt>(
         juce::ParameterID{ params::kMovSeed, 1 }, "Movement Seed", 1, 9999, 1987));
 
+    // Pre-Chain Vintage Pitch & Tune Section (OFF on initial load -> 0% CPU & 0 latency)
+    auto semiFormat = [](float v, int) {
+        const int s = static_cast<int>(std::lround(v));
+        return (s > 0 ? "+" : "") + juce::String(s) + " st";
+    };
+    auto centsFormat = [](float v, int) {
+        const int c = static_cast<int>(std::lround(v));
+        return (c > 0 ? "+" : "") + juce::String(c) + " c";
+    };
+    layout.push_back(std::make_unique<juce::AudioParameterBool>(
+        juce::ParameterID{ params::kPitchEnabled, 1 }, "Pitch On", false));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kPitchMode, 1 }, "Pitch Mode",
+        juce::StringArray{ "Grain", "Clean", "Tune" }, 0));
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kPitchSemitones, 1 }, "Semitones",
+        juce::NormalisableRange<float>{ -12.0f, 12.0f, 1.0f }, 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(semiFormat)));
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kPitchCents, 1 }, "Fine Cents",
+        juce::NormalisableRange<float>{ -50.0f, 50.0f, 1.0f }, 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction(centsFormat)));
+    layout.push_back(std::make_unique<juce::AudioParameterFloat>(
+        juce::ParameterID{ params::kPitchFormant, 1 }, "Formant",
+        juce::NormalisableRange<float>{ -12.0f, 12.0f, 0.5f }, 0.0f,
+        juce::AudioParameterFloatAttributes().withStringFromValueFunction([](float v, int) {
+            return (v > 0.05f ? "+" : "") + juce::String(v, 1) + " st";
+        })));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kPitchKey, 1 }, "Tune Key",
+        juce::StringArray{ "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" }, 0));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kPitchScale, 1 }, "Tune Scale",
+        juce::StringArray{ "Chrom", "Major", "Minor", "Pent Min" }, 2));
+    layout.push_back(pctParam(params::kPitchRetune, "Retune Speed", 0.75f));
+
     return { layout.begin(), layout.end() };
 }
 
@@ -497,6 +542,17 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
     p.movement.clockInstability = loadParam(movClockInstabParam_, 0.0f);
     p.movement.width = loadParam(movWidthParam_, 0.50f);
     p.movement.seed = static_cast<uint32_t>(juce::jlimit(1, 9999, static_cast<int>(std::lround(loadParam(movSeedParam_, 1987.0f)))));
+
+    p.pitchTune.enabled = loadParam(pitchEnabledParam_, 0.0f) >= 0.5f;
+    p.pitchTune.mode = static_cast<dsp::PitchMode>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(pitchModeParam_, 0.0f)))));
+    p.pitchTune.semitones = loadParam(pitchSemitonesParam_, 0.0f);
+    p.pitchTune.cents = loadParam(pitchCentsParam_, 0.0f);
+    p.pitchTune.formant = loadParam(pitchFormantParam_, 0.0f);
+    p.pitchTune.key = juce::jlimit(0, 11, static_cast<int>(std::lround(loadParam(pitchKeyParam_, 0.0f))));
+    p.pitchTune.scale = static_cast<dsp::PitchScale>(
+        juce::jlimit(0, 3, static_cast<int>(std::lround(loadParam(pitchScaleParam_, 2.0f)))));
+    p.pitchTune.retune = loadParam(pitchRetuneParam_, 0.75f);
 
     engine_.setParams(p);
     desiredLatencySamples_.store(engine_.getLatencySamples(), std::memory_order_relaxed);

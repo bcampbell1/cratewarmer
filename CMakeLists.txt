@@ -61,6 +61,7 @@ add_library(cratewarmer_dsp STATIC
     src/dsp/modules/tone/ToneModule.cpp
     src/dsp/modules/dynamics/DynamicsModule.cpp
     src/dsp/modules/movement/MovementModule.cpp
+    src/dsp/modules/pitch/PitchTuneModule.cpp
     src/dsp/modules/post/GlobalPostStage.cpp
 )
 

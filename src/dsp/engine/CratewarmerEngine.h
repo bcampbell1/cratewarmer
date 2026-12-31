@@ -4,6 +4,7 @@
 #include "dsp/core/ParameterSmoother.h"
 #include "dsp/modules/dynamics/DynamicsModule.h"
 #include "dsp/modules/movement/MovementModule.h"
+#include "dsp/modules/pitch/PitchTuneModule.h"
 #include "dsp/modules/post/GlobalPostStage.h"
 #include "dsp/modules/sampler/SamplerModule.h"
 #include "dsp/modules/saturation/SaturationModule.h"
@@ -124,6 +125,7 @@ public:
         ToneParams tone{};
         DynamicsParams dynamics{};
         MovementParams movement{};
+        PitchTuneParams pitchTune{};
     };
 
     void prepare(double sampleRate, int maxBlockSize, int maxChannels);
@@ -136,7 +138,11 @@ public:
                  const float* const* sidechainData = nullptr,
                  int sidechainChannels = 0) noexcept;
 
-    [[nodiscard]] int getLatencySamples() const noexcept { return movement_.getLatencySamples(); }
+    [[nodiscard]] int getLatencySamples() const noexcept
+    {
+        return pitchTune_.getLatencySamples() + movement_.getLatencySamples();
+    }
+    [[nodiscard]] PitchTelemetry getPitchTelemetry() const noexcept { return pitchTune_.getTelemetry(); }
     [[nodiscard]] bool isPrepared() const noexcept { return prepared_; }
     [[nodiscard]] float getGainReductionDb() const noexcept { return dynamics_.getGainReductionDb(); }
 
@@ -199,6 +205,7 @@ private:
     ToneModule tone_;
     DynamicsModule dynamics_;
     MovementModule movement_;
+    PitchTuneModule pitchTune_;
     GlobalPostStage globalPost_;
     TptOnePole sideBassHpf1_;
     TptOnePole sideBassHpf2_;

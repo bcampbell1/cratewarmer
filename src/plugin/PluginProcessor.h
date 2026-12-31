@@ -62,6 +62,7 @@ public:
 
     [[nodiscard]] float getGainReductionDb() const noexcept { return engine_.getGainReductionDb(); }
     [[nodiscard]] dsp::MeterSnapshot getMeters() const noexcept { return engine_.getMeters(); }
+    [[nodiscard]] dsp::PitchTelemetry getPitchTelemetry() const noexcept { return engine_.getPitchTelemetry(); }
     /** Call on the message thread to propagate any latency change (e.g., Movement pitch-mod PDC) to the host. */
     void syncHostLatency();
     void copySamplerWaveform(std::array<float, dsp::CratewarmerEngine::kScopeSize>& out) const noexcept
@@ -170,6 +171,16 @@ private:
     std::atomic<float>* movClockInstabParam_ = nullptr;
     std::atomic<float>* movWidthParam_ = nullptr;
     std::atomic<float>* movSeedParam_ = nullptr;
+
+    // Pitch & Tune
+    std::atomic<float>* pitchEnabledParam_ = nullptr;
+    std::atomic<float>* pitchModeParam_ = nullptr;
+    std::atomic<float>* pitchSemitonesParam_ = nullptr;
+    std::atomic<float>* pitchCentsParam_ = nullptr;
+    std::atomic<float>* pitchFormantParam_ = nullptr;
+    std::atomic<float>* pitchKeyParam_ = nullptr;
+    std::atomic<float>* pitchScaleParam_ = nullptr;
+    std::atomic<float>* pitchRetuneParam_ = nullptr;
 
     dsp::CratewarmerEngine engine_;
     PresetManager presetManager_;
