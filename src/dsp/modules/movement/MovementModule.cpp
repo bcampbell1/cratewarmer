@@ -22,6 +22,7 @@ int nextPowerOfTwo(int v) noexcept
 void MovementModule::prepare(double sampleRate)
 {
     sampleRate_ = std::max(1.0, sampleRate);
+    baseDelaySamples_ = std::max(4, static_cast<int>(std::lround(sampleRate_ * 0.006))); // tight 6.0 ms nominal center
     const int minSamples = static_cast<int>(std::ceil(sampleRate_ * 0.045)) + 16;
     const int bufSize = nextPowerOfTwo(std::max(256, minSamples));
     delayMask_ = bufSize - 1;
@@ -182,7 +183,7 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
 
     advanceModulation();
 
-    if (active <= 1.0e-5f || channelData == nullptr || numChannels <= 0)
+    if (channelData == nullptr || numChannels <= 0)
     {
         currentJitterRatio_ = 0.0f;
         sparkleDecay_ = 0.0;
@@ -191,10 +192,27 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
     }
 
     const int safeChannels = std::min(numChannels, kMaxChannels);
-    const double baseDelayMs = 10.0;
-    const double wowDepthMs = static_cast<double>(wow) * 3.8;
-    const double flutterDepthMs = static_cast<double>(flutter) * 0.65;
-    const double driftDepthMs = static_cast<double>(drift) * 4.5;
+
+    // Keep the delay line continuously fed even when bypassed so toggling Movement ON never bursts stale audio.
+    if (active <= 1.0e-5f)
+    {
+        for (int ch = 0; ch < safeChannels; ++ch)
+        {
+            if (channelData[ch] != nullptr)
+                delayBuf_[static_cast<size_t>(ch)][static_cast<size_t>(writePos_)] = sanitizeSample(channelData[ch][sampleIndex]);
+        }
+        writePos_ = (writePos_ + 1) & delayMask_;
+        currentJitterRatio_ = 0.0f;
+        sparkleDecay_ = 0.0;
+        dustSparkle_.store(0.0f, std::memory_order_relaxed);
+        return;
+    }
+
+    // Tight 6.0 ms nominal center (max total excursion 2.6 + 0.5 + 2.4 = 5.5 ms -> stays >= 0.5 ms safely).
+    const double baseDelaySamp = static_cast<double>(baseDelaySamples_);
+    const double wowDepthMs = static_cast<double>(wow) * 2.6;
+    const double flutterDepthMs = static_cast<double>(flutter) * 0.50;
+    const double driftDepthMs = static_cast<double>(drift) * 2.4;
 
     std::array<double, 2> outFrame{ 0.0, 0.0 };
     std::array<double, 2> dryFrame{ 0.0, 0.0 };
@@ -210,7 +228,7 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
     signalEnv_ = frameAbs + envCoeff * (signalEnv_ - frameAbs);
     const double duckScale = 0.24 + 0.76 * std::clamp(signalEnv_ * 6.5, 0.0, 1.0);
 
-    const bool modActive = (wow > 1.0e-4f || flutter > 1.0e-4f || drift > 1.0e-4f);
+    const bool modActive = isPitchModActive() || (wow > 1.0e-4f || flutter > 1.0e-4f || drift > 1.0e-4f);
     double popImpulseThisFrame = 0.0;
 
     for (int ch = 0; ch < safeChannels; ++ch)
@@ -219,19 +237,25 @@ void MovementModule::processFrame(float* const* channelData, int numChannels, in
             continue;
         const size_t idx = static_cast<size_t>(ch);
         const float rawIn = sanitizeSample(channelData[ch][sampleIndex]);
-        dryFrame[idx] = static_cast<double>(rawIn);
         delayBuf_[idx][static_cast<size_t>(writePos_)] = rawIn;
 
-        double sig = dryFrame[idx];
+        // Time-aligned dry reference prevents comb-filtering during active enable/disable crossfades.
+        const double alignedDry = modActive
+            ? static_cast<double>(delayBuf_[idx][static_cast<size_t>((writePos_ - baseDelaySamples_) & delayMask_)])
+            : static_cast<double>(rawIn);
+        dryFrame[idx] = alignedDry;
+
+        double sig = alignedDry;
         if (modActive)
         {
             // Strictly in-phase across L & R like a real tape capstan (mono-tight center image).
             const double wowVal = std::sin(wowPhase_);
             const double flutterVal = 0.65 * std::sin(flutterPhaseA_)
                                     + 0.35 * std::sin(flutterPhaseB_);
-            const double delayMs = baseDelayMs + wowVal * wowDepthMs
-                                 + flutterVal * flutterDepthMs + driftState_ * driftDepthMs;
-            sig = readCubic(idx, delayMs * 0.001 * sampleRate_);
+            const double modOffsetSamples = (wowVal * wowDepthMs
+                                           + flutterVal * flutterDepthMs
+                                           + driftState_ * driftDepthMs) * 0.001 * sampleRate_;
+            sig = readCubic(idx, baseDelaySamp + modOffsetSamples);
         }
 
         // Selectable vintage noise floor with signal-following breathing.

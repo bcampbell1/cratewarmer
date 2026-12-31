@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/core/Oversampler.h"
 #include "dsp/core/ParameterSmoother.h"
 #include "dsp/core/TptFilters.h"
 
@@ -16,6 +17,7 @@ struct DynamicsParams
     float releaseMs = 120.0f; // 20 .. 800 ms
     float density = 0.30f;    // 0 .. 1 (soft knee glue + subtle transient rounding)
     float mix = 1.0f;         // 0 .. 1 (parallel compression blend)
+    HqMode hqMode = HqMode::Off1x;
 };
 
 /**
@@ -45,6 +47,8 @@ private:
     DynamicsParams params_{};
 
     std::array<TptOnePole, kMaxChannels> scHpf_{};
+    std::array<Oversampler2x, kMaxChannels> roundOs2_{};
+    std::array<Oversampler4x, kMaxChannels> roundOs4_{};
     double envDb_ = -90.0;
     double grSmoothDb_ = 0.0;
 

@@ -106,17 +106,17 @@ void TapeModule::updateToneFilters() noexcept
     {
         case TapeSpeed::Ips7_5:
             bumpHz = 52.0;
-            baseLossHz = 10500.0;
+            baseLossHz = 12200.0;
             speedBumpScale = 1.25;
             break;
         case TapeSpeed::Ips15:
             bumpHz = 72.0;
-            baseLossHz = 15800.0;
+            baseLossHz = 18500.0;
             speedBumpScale = 1.0;
             break;
         case TapeSpeed::Ips30:
             bumpHz = 96.0;
-            baseLossHz = 20500.0;
+            baseLossHz = 22000.0;
             speedBumpScale = 0.72;
             break;
     }
@@ -145,21 +145,25 @@ void TapeModule::updateToneFilters() noexcept
 
     const double bumpGainDb = lowEmph * 4.8 * speedBumpScale * personalityBump;
     const double biasDarken = 1.0 - (bias - 0.5) * 0.28;
-    const double highScale = 0.52 + highEmph * 0.96;
+    const double highScale = 0.62 + highEmph * 0.88;
     const double lossHz = std::clamp(baseLossHz * personalityLossScale * biasDarken * highScale,
-                                     3800.0, 0.45 * sampleRate_);
+                                     4600.0, 0.45 * sampleRate_);
 
     // Subtle pre/de-emphasis around 3.2 kHz for authentic tape HF saturation character.
-    const double emphDb = (params_.personality == TapePersonality::Saturated) ? 4.5
-                        : (params_.personality == TapePersonality::Vintage)   ? 3.2
-                                                                              : 2.0;
+    // Studio stays open & airy, Vintage adds balanced warmth, Saturated rolls highs off warmest.
+    const double emphDb = (params_.personality == TapePersonality::Saturated) ? 4.2
+                        : (params_.personality == TapePersonality::Vintage)   ? 3.0
+                                                                              : 1.8;
+    const double sheenDb = (params_.personality == TapePersonality::Studio)    ? 0.65
+                         : (params_.personality == TapePersonality::Vintage)   ? 0.25
+                                                                               : -0.35;
 
     for (int ch = 0; ch < kMaxChannels; ++ch)
     {
         const size_t idx = static_cast<size_t>(ch);
         headBump_[idx].setPeakingEQ(bumpHz, 1.35, bumpGainDb);
         preEmph_[idx].setHighShelf(3200.0, emphDb, 0.7);
-        deEmph_[idx].setHighShelf(3200.0, -emphDb + (highEmph - 0.5) * 3.5, 0.7);
+        deEmph_[idx].setHighShelf(3200.0, -emphDb + sheenDb + (highEmph - 0.5) * 4.0, 0.7);
         hfLoss_[idx].setCutoffHz(lossHz);
     }
 }

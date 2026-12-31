@@ -19,7 +19,7 @@ void SP1200Engine::prepare(double hostSampleRate)
         preAliasFilters_[static_cast<size_t>(ch)].prepare(hostSampleRate_);
         dynamicFilters_[static_cast<size_t>(ch)].prepare(hostSampleRate_);
         staticFilters_[static_cast<size_t>(ch)].prepare(hostSampleRate_);
-        staticFilters_[static_cast<size_t>(ch)].setCutoffAndResonance(6800.0, 0.08);
+        staticFilters_[static_cast<size_t>(ch)].setCutoffAndResonance(8200.0, 0.08);
         staticFilters_[static_cast<size_t>(ch)].setDrive(1.1);
         dynamicFilters_[static_cast<size_t>(ch)].setDrive(1.25);
         dcBlockers_[static_cast<size_t>(ch)].prepare(hostSampleRate_);
@@ -58,7 +58,7 @@ void SP1200Engine::setParams(const SamplerEngineParams& params) noexcept
     {
         preAliasFilters_[static_cast<size_t>(ch)].setCutoffHz(preCutoff);
         staticFilters_[static_cast<size_t>(ch)].setCutoffAndResonance(
-            std::clamp(6800.0 * (0.65 + 0.35 * pitchFactor), 2400.0, 12000.0), 0.08);
+            std::clamp(8200.0 * (0.65 + 0.35 * pitchFactor), 2800.0, 14000.0), 0.08);
     }
 }
 
@@ -97,10 +97,11 @@ float SP1200Engine::processSample(int channel, float input) noexcept
             const double coeff = (absSample > env) ? envAttackCoeff_ : envReleaseCoeff_;
             env = absSample + coeff * (env - absSample);
 
-            // Dynamic envelope opens the 4-pole SSM2044 VCF from ~2.0 kHz up to ~11.8 kHz.
-            const double envNorm = std::clamp(env * 2.2, 0.0, 1.0);
-            const double cutoffHz = 2000.0 + envNorm * 9800.0;
-            dynamicFilters_[ch].setCutoffAndResonance(cutoffHz, 0.22);
+            // Dynamic envelope calibrated for studio -18 dBFS DAW headroom:
+            // opens the 4-pole SSM2044 VCF smoothly from ~4.2 kHz up to ~12.4 kHz.
+            const double envNorm = std::clamp(std::sqrt(std::max(0.0, env * 4.5)), 0.0, 1.0);
+            const double cutoffHz = 4200.0 + envNorm * 8200.0;
+            dynamicFilters_[ch].setCutoffAndResonance(cutoffHz, 0.20);
             filteredOut = dynamicFilters_[ch].process(static_cast<double>(rawZoh));
             break;
         }

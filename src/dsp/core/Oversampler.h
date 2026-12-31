@@ -5,6 +5,13 @@
 
 namespace cratewarmer::dsp
 {
+enum class HqMode
+{
+    Off1x = 0, // 1x base rate on post/dynamics/clip (Tape & Sat stay 2x)
+    Hq2x  = 1, // 2x oversampling across post-chain non-linearities, dynamics rounding & soft clip
+    Hq4x  = 2  // 4x oversampling across saturation, post-chain non-linearities, dynamics rounding & soft clip
+};
+
 /**
  * Exact 2x polyphase halfband IIR allpass oversampler (HIIR-style topology).
  * Each section implements H(z) = (a + z^-2) / (1 + a*z^-2).
@@ -83,5 +90,39 @@ private:
     std::array<Allpass2, 2> downA_{};
     std::array<Allpass2, 2> downB_{};
     double downPrev_ = 0.0;
+};
+
+/**
+ * Exact 4x polyphase halfband IIR allpass oversampler formed by cascading
+ * two Oversampler2x stages (1x <-> 2x <-> 4x). Zero heap allocations.
+ */
+class Oversampler4x
+{
+public:
+    void reset() noexcept
+    {
+        stage1_.reset();
+        stage2_.reset();
+    }
+
+    void upsample(double input, std::array<double, 4>& out) noexcept
+    {
+        double m0 = 0.0;
+        double m1 = 0.0;
+        stage1_.upsample(input, m0, m1);
+        stage2_.upsample(m0, out[0], out[1]);
+        stage2_.upsample(m1, out[2], out[3]);
+    }
+
+    [[nodiscard]] double downsample(const std::array<double, 4>& in) noexcept
+    {
+        const double m0 = stage2_.downsample(in[0], in[1]);
+        const double m1 = stage2_.downsample(in[2], in[3]);
+        return stage1_.downsample(m0, m1);
+    }
+
+private:
+    Oversampler2x stage1_{};
+    Oversampler2x stage2_{};
 };
 } // namespace cratewarmer::dsp

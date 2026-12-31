@@ -70,6 +70,7 @@ private:
     [[nodiscard]] int hitTestModuleHeaderSlot(juce::Point<float> pos) const noexcept;
     void updatePresetLabel();
     void updateStereoModeButton();
+    void updateHqButton();
     void cycleVuCalibration();
     void togglePresetBrowser(bool show);
     void toggleAboutOverlay(bool show);
@@ -89,6 +90,7 @@ private:
     juce::TextButton slotABtn_{ "a" };
     juce::TextButton slotBBtn_{ "b" };
     juce::TextButton copySlotBtn_{ "a>b" };
+    juce::TextButton hqBtn_{ "hq 1x" };
     juce::TextButton scaleBtn_{ "100%" };
     juce::TextButton aboutBtn_{ "about" };
     juce::ToggleButton bypassBtn_{ "bypass" };

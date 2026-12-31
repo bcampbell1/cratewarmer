@@ -25,6 +25,7 @@ struct SaturationParams
     float even = 0.35f;      // 0 .. 1
     float odd = 0.30f;       // 0 .. 1
     float mix = 0.70f;       // 0 .. 1
+    HqMode hqMode = HqMode::Off1x;
 };
 
 /**
@@ -45,14 +46,16 @@ public:
 private:
     [[nodiscard]] double shapeSample(SaturationModel model, size_t ch, double x,
                                      double drive, double character,
-                                     double even, double odd) noexcept;
+                                     double even, double odd, bool use4x) noexcept;
 
     double sampleRate_ = 48000.0;
     SaturationParams params_{};
 
     std::array<Oversampler2x, kMaxChannels> oversamplers_{};
+    std::array<Oversampler4x, kMaxChannels> oversamplers4x_{};
     std::array<DcBlocker, kMaxChannels> dcBlockers_{};
     std::array<TptOnePole, kMaxChannels> transformerPreLP_{};
+    std::array<TptOnePole, kMaxChannels> transformerPreLP4x_{};
     std::array<double, kMaxChannels> tubeSagEnv_{};
 
     ParameterSmoother driveSmooth_{};

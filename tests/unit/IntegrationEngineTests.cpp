@@ -441,3 +441,216 @@ TEST_CASE("All 12 rebuilt factory presets load cleanly and process finite audio"
                 REQUIRE(std::isfinite(buf.getSample(ch, s)));
     }
 }
+
+TEST_CASE("Phase 1: Default high-end balance stays open on studio-level signals", "[dsp][phase1][tone]")
+{
+    constexpr double fs = 48000.0;
+
+    // 1. SP-1200 Out 1-2 SSM2044 at realistic -18 dBFS DAW RMS (~0.18 peak) must keep 5 kHz presence open.
+    {
+        SP1200Engine sp;
+        sp.prepare(fs);
+        SamplerEngineParams p;
+        p.bitDepth = 12.0f;
+        p.sampleRateHz = 26040.0f;
+        p.recon = 0.50f;
+        p.alias = 0.50f;
+        p.spOutMode = Sp1200OutputMode::Out1_2_DynamicSSM2044;
+        sp.setParams(p);
+
+        auto measure = [&](double hz) {
+            sp.reset();
+            double sumSq = 0.0;
+            constexpr int settle = 2000;
+            constexpr int count = 4000;
+            for (int i = 0; i < settle + count; ++i)
+            {
+                const float x = 0.18f * std::sin(2.0f * std::numbers::pi_v<float> * static_cast<float>(hz) * static_cast<float>(i) / static_cast<float>(fs));
+                const float y = sp.processSample(0, x);
+                if (i >= settle) sumSq += static_cast<double>(y) * static_cast<double>(y);
+            }
+            return std::sqrt(sumSq / static_cast<double>(count));
+        };
+
+        const double lowRms = measure(400.0);
+        const double presRms = measure(5000.0);
+        const double presDb = 20.0 * std::log10(presRms / std::max(1.0e-9, lowRms));
+        REQUIRE(presDb > -5.5);
+    }
+
+    // 2. GlobalPostStage warmth at 50% with neutral tone keeps 8 kHz air open (no muffled double-cut).
+    {
+        GlobalPostStage post;
+        post.prepare(fs);
+        GlobalPostParams gp;
+        gp.warmth = 0.50f;
+        gp.tone = 0.50f;
+        post.setParams(gp);
+
+        auto measure = [&](double hz) {
+            post.reset();
+            double sumSq = 0.0;
+            constexpr int settle = 2000;
+            constexpr int count = 4000;
+            for (int i = 0; i < settle + count; ++i)
+            {
+                const float x = 0.18f * std::sin(2.0f * std::numbers::pi_v<float> * static_cast<float>(hz) * static_cast<float>(i) / static_cast<float>(fs));
+                std::array<float, 2> f{ x, x };
+                post.processFrame(f, 2);
+                if (i >= settle) sumSq += static_cast<double>(f[0]) * static_cast<double>(f[0]);
+            }
+            return std::sqrt(sumSq / static_cast<double>(count));
+        };
+
+        const double lowRms = measure(400.0);
+        const double airRms = measure(8000.0);
+        const double airDb = 20.0 * std::log10(airRms / std::max(1.0e-9, lowRms));
+        REQUIRE(airDb > -3.0);
+    }
+}
+
+TEST_CASE("Phase 1: Movement pitch-mod reports exact latency and keeps parallel mix phase-aligned", "[dsp][phase1][movement]")
+{
+    constexpr double fs = 48000.0;
+    CratewarmerEngine engine;
+    engine.prepare(fs, 2048, 2);
+
+    // Noise-only Movement (wow/flutter/drift = 0) stays strictly zero-latency.
+    CratewarmerEngine::Params noiseOnly;
+    noiseOnly.tape.enabled = false;
+    noiseOnly.sampler.enabled = false;
+    noiseOnly.saturation.enabled = false;
+    noiseOnly.tone.enabled = false;
+    noiseOnly.dynamics.enabled = false;
+    noiseOnly.movement.enabled = true;
+    noiseOnly.movement.wow = 0.0f;
+    noiseOnly.movement.flutter = 0.0f;
+    noiseOnly.movement.drift = 0.0f;
+    noiseOnly.movement.noise = 0.25f;
+    engine.setParams(noiseOnly);
+    REQUIRE(engine.getLatencySamples() == 0);
+
+    // Active pitch modulation reports exact ~6 ms latency AND aligns parallel global mix without comb cancellation.
+    CratewarmerEngine::Params modP = noiseOnly;
+    modP.movement.noise = 0.0f;
+    modP.movement.wow = 0.002f; // tiny modulation to isolate center-delay phase alignment cleanly
+    modP.mix = 0.50f;
+    modP.autoGain = false;
+    modP.softClip = false;
+    engine.setParams(modP);
+    engine.reset();
+
+    const int lat = engine.getLatencySamples();
+    REQUIRE(lat > 200);
+    REQUIRE(lat < 400);
+
+    constexpr int total = 4096;
+    std::vector<float> l(total), r(total);
+    for (int i = 0; i < total; ++i)
+    {
+        const float x = 0.25f * std::sin(2.0f * std::numbers::pi_v<float> * 4000.0f * static_cast<float>(i) / static_cast<float>(fs));
+        l[static_cast<size_t>(i)] = x;
+        r[static_cast<size_t>(i)] = x;
+    }
+    float* ptrs[] = { l.data(), r.data() };
+    engine.process(ptrs, 2, total);
+
+    double outSq = 0.0;
+    const double expectedRms = 0.25 / std::sqrt(2.0);
+    for (int i = 1024; i < total; ++i)
+        outSq += static_cast<double>(l[static_cast<size_t>(i)]) * static_cast<double>(l[static_cast<size_t>(i)]);
+    const double outRms = std::sqrt(outSq / static_cast<double>(total - 1024));
+    const double diffDb = std::abs(20.0 * std::log10(outRms / expectedRms));
+    REQUIRE(diffDb < 0.75);
+}
+
+TEST_CASE("Phase 1: HQ 2x/4x oversampling reduces foldover aliasing on bright signals and persists in state", "[dsp][phase1][hq]")
+{
+    constexpr double fs = 48000.0;
+
+    // 1. Oversampler4x maintains flat unity passband.
+    {
+        Oversampler4x os4;
+        os4.reset();
+        double sumSq = 0.0;
+        constexpr int settle = 512;
+        constexpr int count = 2048;
+        for (int i = 0; i < settle + count; ++i)
+        {
+            const double x = 0.5 * std::sin(2.0 * std::numbers::pi * 2000.0 * static_cast<double>(i) / fs);
+            std::array<double, 4> u{};
+            os4.upsample(x, u);
+            const double y = os4.downsample(u);
+            if (i >= settle) sumSq += y * y;
+        }
+        const double rms = std::sqrt(sumSq / static_cast<double>(count));
+        const double expected = 0.5 / std::sqrt(2.0);
+        REQUIRE(std::abs(20.0 * std::log10(rms / expected)) < 0.1);
+    }
+
+    // 2. Measure 3rd-harmonic foldover alias bin of an 11 kHz sine driven into soft clip + warp:
+    //    3 * 11 kHz = 33 kHz -> aliases to 48 - 33 = 15 kHz at 1x, strongly suppressed at 2x & 4x!
+    auto measureAlias15k = [&](HqMode mode) {
+        CratewarmerEngine engine;
+        engine.prepare(fs, 4096, 2);
+        CratewarmerEngine::Params p;
+        p.tape.enabled = false;
+        p.sampler.enabled = false;
+        p.saturation.enabled = false;
+        p.tone.enabled = false;
+        p.dynamics.enabled = false;
+        p.movement.enabled = false;
+        p.macros.warp = 0.75f;
+        p.autoGain = false;
+        p.softClip = true;
+        p.hqMode = mode;
+        engine.setParams(p);
+        engine.reset();
+
+        constexpr int total = 4096;
+        std::vector<float> l(total), r(total);
+        for (int i = 0; i < total; ++i)
+        {
+            const float x = 1.15f * std::sin(2.0f * std::numbers::pi_v<float> * 11000.0f * static_cast<float>(i) / static_cast<float>(fs));
+            l[static_cast<size_t>(i)] = x;
+            r[static_cast<size_t>(i)] = x;
+        }
+        float* ptrs[] = { l.data(), r.data() };
+        engine.process(ptrs, 2, total);
+
+        // DFT magnitude at the 15 kHz folded alias frequency (steady state).
+        double re = 0.0, im = 0.0;
+        constexpr int start = 1024;
+        constexpr int n = total - start;
+        for (int i = 0; i < n; ++i)
+        {
+            const double w = 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(n - 1)));
+            const double ang = 2.0 * std::numbers::pi * 15000.0 * static_cast<double>(i) / fs;
+            const double v = static_cast<double>(l[static_cast<size_t>(start + i)]) * w;
+            re += v * std::cos(ang);
+            im -= v * std::sin(ang);
+        }
+        return std::hypot(re, im) / static_cast<double>(n);
+    };
+
+    const double alias1x = measureAlias15k(HqMode::Off1x);
+    const double alias2x = measureAlias15k(HqMode::Hq2x);
+    const double alias4x = measureAlias15k(HqMode::Hq4x);
+
+    REQUIRE(alias2x < alias1x * 0.25);
+    REQUIRE(alias4x < alias1x * 0.15);
+
+    // 3. APVTS state round-trip preserves HQ mode cleanly.
+    cratewarmer::CratewarmerAudioProcessor p1;
+    p1.prepareToPlay(fs, 256);
+    if (auto* param = p1.getAPVTS().getParameter(cratewarmer::params::kHqMode))
+        param->setValueNotifyingHost(param->convertTo0to1(2.0f)); // 4x
+
+    juce::MemoryBlock state;
+    p1.getStateInformation(state);
+
+    cratewarmer::CratewarmerAudioProcessor p2;
+    p2.prepareToPlay(fs, 256);
+    p2.setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    REQUIRE(static_cast<int>(std::lround(p2.getAPVTS().getRawParameterValue(cratewarmer::params::kHqMode)->load())) == 2);
+}

@@ -15,6 +15,30 @@ std::array<int, 6> resolveOrder(const CratewarmerEngine::Params& p) noexcept
         return p.customOrder;
     return getPresetRoutingOrder(p.routing);
 }
+
+int nextPowerOfTwo(int v) noexcept
+{
+    int p = 1;
+    while (p < v)
+        p <<= 1;
+    return p;
+}
+
+inline double applySoftClipSample(double x, double& clipAccum) noexcept
+{
+    constexpr double kClipKnee = 0.7943282347;    // -2.0 dBFS (transparent below knee!)
+    constexpr double kClipCeiling = 0.9660508790; // -0.3 dBFS
+    constexpr double kClipRange = kClipCeiling - kClipKnee;
+    const double absX = std::abs(x);
+    if (absX > kClipKnee)
+    {
+        const double over = (absX - kClipKnee) / kClipRange;
+        const double shaped = kClipKnee + kClipRange * std::tanh(over);
+        clipAccum = std::max(clipAccum, std::clamp((absX - shaped) * 4.0, 0.0, 1.0));
+        return std::copysign(shaped, x);
+    }
+    return x;
+}
 } // namespace
 
 void CratewarmerEngine::prepare(double sampleRate, int maxBlockSize, int maxChannels)
@@ -47,6 +71,13 @@ void CratewarmerEngine::prepare(double sampleRate, int maxBlockSize, int maxChan
     sideBassHpf2_.prepare(sampleRate_);
     sideBassHpf1_.setCutoffHz(140.0);
     sideBassHpf2_.setCutoffHz(140.0);
+
+    // Pre-allocate dry-path alignment ring buffer (covers up to ~64 ms, zero RT allocations).
+    const int minDrySamples = static_cast<int>(std::ceil(sampleRate_ * 0.064)) + 16;
+    const int dryBufSize = nextPowerOfTwo(std::max(256, minDrySamples));
+    dryDelayMask_ = dryBufSize - 1;
+    for (size_t ch = 0; ch < 2; ++ch)
+        dryDelayBuf_[ch].assign(static_cast<size_t>(dryBufSize), 0.0f);
 
     prepared_ = true;
     reset();
@@ -101,10 +132,26 @@ void CratewarmerEngine::reset() noexcept
     globalPost_.reset();
     sideBassHpf1_.reset();
     sideBassHpf2_.reset();
+    for (size_t ch = 0; ch < 2; ++ch)
+    {
+        clipOs2_[ch].reset();
+        clipOs4_[ch].reset();
+        std::fill(dryDelayBuf_[ch].begin(), dryDelayBuf_[ch].end(), 0.0f);
+    }
+    dryWritePos_ = 0;
 }
 
 void CratewarmerEngine::setParams(const Params& params) noexcept
 {
+    if (params.hqMode != currentParams_.hqMode)
+    {
+        for (size_t ch = 0; ch < 2; ++ch)
+        {
+            clipOs2_[ch].reset();
+            clipOs4_[ch].reset();
+        }
+    }
+
     currentParams_ = params;
 
     const auto desiredOrder = resolveOrder(params);
@@ -131,9 +178,13 @@ void CratewarmerEngine::setParams(const Params& params) noexcept
     // Module parameters are passed cleanly & independently (no hidden coupling to macros!).
     tape_.setParams(params.tape);
     sampler_.setParams(params.sampler);
-    saturation_.setParams(params.saturation);
+    auto satParams = params.saturation;
+    satParams.hqMode = params.hqMode;
+    saturation_.setParams(satParams);
     tone_.setParams(params.tone);
-    dynamics_.setParams(params.dynamics);
+    auto dynParams = params.dynamics;
+    dynParams.hqMode = params.hqMode;
+    dynamics_.setParams(dynParams);
     movement_.setParams(params.movement);
 
     GlobalPostParams post;
@@ -147,6 +198,7 @@ void CratewarmerEngine::setParams(const Params& params) noexcept
     post.weight = params.macros.weight;
     post.tone = params.macros.tone;
     post.seed = params.movement.seed;
+    post.hqMode = params.hqMode;
     globalPost_.setParams(post);
 }
 
@@ -252,9 +304,7 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
         || std::abs(currentParams_.macros.tone - 0.5f) > 1.0e-4f
         || std::abs(currentParams_.inputGainDb) > 1.0e-3f;
 
-    constexpr double kClipKnee = 0.7943282347;    // -2.0 dBFS (transparent below knee!)
-    constexpr double kClipCeiling = 0.9660508790; // -0.3 dBFS
-    constexpr double kClipRange = kClipCeiling - kClipKnee;
+    const int dryDelaySamples = movement_.getLatencySamples();
 
     for (int sample = 0; sample < numSamples; ++sample)
     {
@@ -274,6 +324,7 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
         const auto& order = activeOrder_;
 
         std::array<float, 2> drySamples{ 0.0f, 0.0f };
+        std::array<float, 2> alignedDry{ 0.0f, 0.0f };
         std::array<float, 2> wetSamples{ 0.0f, 0.0f };
 
         for (int ch = 0; ch < channelsToProcess; ++ch)
@@ -281,9 +332,15 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
             if (channelData[ch] == nullptr)
                 continue;
             const size_t idx = static_cast<size_t>(ch);
-            drySamples[idx] = sanitizeSample(channelData[ch][sample]);
-            wetSamples[idx] = drySamples[idx] * inGain;
+            const float rawDry = sanitizeSample(channelData[ch][sample]);
+            drySamples[idx] = rawDry;
+            dryDelayBuf_[idx][static_cast<size_t>(dryWritePos_)] = rawDry;
+            alignedDry[idx] = (dryDelaySamples > 0)
+                ? dryDelayBuf_[idx][static_cast<size_t>((dryWritePos_ - dryDelaySamples) & dryDelayMask_)]
+                : rawDry;
+            wetSamples[idx] = rawDry * inGain;
         }
+        dryWritePos_ = (dryWritePos_ + 1) & dryDelayMask_;
 
         tonePreRan_ = false;
         if (currentParams_.tone.enabled && currentParams_.tone.placement != TonePlacement::Post)
@@ -299,13 +356,13 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
         // Always-active independent post-chain global coloration & creative FX stage!
         globalPost_.processFrame(wetSamples, channelsToProcess);
 
-        // Slow RMS Auto-Gain loudness matching (keeps stacked chains near unity without pumping).
+        // Slow RMS Auto-Gain loudness matching (compares time-aligned dry vs wet!).
         double frameInSq = 0.0;
         double frameWetSq = 0.0;
         for (int ch = 0; ch < channelsToProcess; ++ch)
         {
             const size_t idx = static_cast<size_t>(ch);
-            const double d = static_cast<double>(drySamples[idx]);
+            const double d = static_cast<double>(alignedDry[idx]);
             const double w = static_cast<double>(sanitizeSample(wetSamples[idx]));
             frameInSq += d * d;
             frameWetSq += w * w;
@@ -336,7 +393,7 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
         for (int ch = 0; ch < channelsToProcess; ++ch)
         {
             const size_t idx = static_cast<size_t>(ch);
-            const float dry = drySamples[idx];
+            const float dry = alignedDry[idx];
             const float wet = sanitizeSample(wetSamples[idx]) * effectiveAutoGain * routeFade;
             outBlended[idx] = static_cast<double>(dry + mix * (wet - dry)) * static_cast<double>(outGain);
         }
@@ -364,19 +421,31 @@ void CratewarmerEngine::process(float* const* channelData, int numChannels, int 
             if (channelData[ch] == nullptr)
                 continue;
             const size_t idx = static_cast<size_t>(ch);
-            const float dry = drySamples[idx];
+            const float dry = alignedDry[idx];
             double blended = outBlended[idx];
 
             // Analog-style output soft-clipper: 100% transparent below -2.0 dBFS, smooth ceiling at -0.3 dBFS.
+            // Runs at 2x or 4x oversampling when HQ mode is enabled to prevent foldover aliasing on bright peaks.
             if (currentParams_.softClip)
             {
-                const double absB = std::abs(blended);
-                if (absB > kClipKnee)
+                if (currentParams_.hqMode == HqMode::Hq4x)
                 {
-                    const double over = (absB - kClipKnee) / kClipRange;
-                    const double shaped = kClipKnee + kClipRange * std::tanh(over);
-                    sampleClip = std::max(sampleClip, std::clamp((absB - shaped) * 4.0, 0.0, 1.0));
-                    blended = std::copysign(shaped, blended);
+                    std::array<double, 4> u{};
+                    clipOs4_[idx].upsample(blended, u);
+                    for (double& s : u)
+                        s = applySoftClipSample(s, sampleClip);
+                    blended = clipOs4_[idx].downsample(u);
+                }
+                else if (currentParams_.hqMode == HqMode::Hq2x)
+                {
+                    double u0 = 0.0, u1 = 0.0;
+                    clipOs2_[idx].upsample(blended, u0, u1);
+                    blended = clipOs2_[idx].downsample(applySoftClipSample(u0, sampleClip),
+                                                       applySoftClipSample(u1, sampleClip));
+                }
+                else
+                {
+                    blended = applySoftClipSample(blended, sampleClip);
                 }
             }
 

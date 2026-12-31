@@ -13,9 +13,11 @@ void SaturationModule::prepare(double sampleRate)
     {
         const size_t idx = static_cast<size_t>(ch);
         dcBlockers_[idx].prepare(sampleRate_);
-        // 2x oversampled rate for transformer LF iron-core pre-emphasis split.
+        // 2x & 4x oversampled rates for transformer LF iron-core pre-emphasis split.
         transformerPreLP_[idx].prepare(sampleRate_ * 2.0);
         transformerPreLP_[idx].setCutoffHz(260.0);
+        transformerPreLP4x_[idx].prepare(sampleRate_ * 4.0);
+        transformerPreLP4x_[idx].setCutoffHz(260.0);
     }
 
     driveSmooth_.prepare(sampleRate_, 0.010);
@@ -35,8 +37,10 @@ void SaturationModule::reset() noexcept
     {
         const size_t idx = static_cast<size_t>(ch);
         oversamplers_[idx].reset();
+        oversamplers4x_[idx].reset();
         dcBlockers_[idx].reset();
         transformerPreLP_[idx].reset();
+        transformerPreLP4x_[idx].reset();
     }
 
     driveSmooth_.setCurrentAndTargetValue(clampValue(params_.drive, 0.0f, 1.0f));
@@ -49,6 +53,16 @@ void SaturationModule::reset() noexcept
 
 void SaturationModule::setParams(const SaturationParams& params) noexcept
 {
+    if ((params.hqMode == HqMode::Hq4x) != (params_.hqMode == HqMode::Hq4x))
+    {
+        for (int ch = 0; ch < kMaxChannels; ++ch)
+        {
+            oversamplers_[static_cast<size_t>(ch)].reset();
+            oversamplers4x_[static_cast<size_t>(ch)].reset();
+            transformerPreLP_[static_cast<size_t>(ch)].reset();
+            transformerPreLP4x_[static_cast<size_t>(ch)].reset();
+        }
+    }
     params_ = params;
     driveSmooth_.setTargetValue(clampValue(params_.drive, 0.0f, 1.0f));
     charSmooth_.setTargetValue(clampValue(params_.character, 0.0f, 1.0f));
@@ -64,7 +78,8 @@ double SaturationModule::shapeSample(SaturationModel model,
                                      double drive,
                                      double character,
                                      double even,
-                                     double odd) noexcept
+                                     double odd,
+                                     bool use4x) noexcept
 {
     const double preGain = 1.0 + drive * (model == SaturationModel::Console ? 2.2 : 5.5);
     // Gate asymmetry smoothly near exact silence so idle/reset tracks never emit a DC step thump.
@@ -95,7 +110,8 @@ double SaturationModule::shapeSample(SaturationModel model,
         case SaturationModel::Transformer:
         {
             // Iron-core saturation: low frequencies drive harder than highs.
-            const double lf = transformerPreLP_[ch].processLowPass(x);
+            const double lf = use4x ? transformerPreLP4x_[ch].processLowPass(x)
+                                    : transformerPreLP_[ch].processLowPass(x);
             const double hf = x - lf;
             const double lfDrive = preGain * (1.35 + character * 0.9) * oddBoost;
             const double lfSat = std::tanh(lf * lfDrive + bias * 0.8) - std::tanh(bias * 0.8);
@@ -156,11 +172,24 @@ float SaturationModule::processSample(int channel, float input) noexcept
     const double even = static_cast<double>(evenSmooth_.getCurrentValue());
     const double odd = static_cast<double>(oddSmooth_.getCurrentValue());
 
-    double up0 = 0.0, up1 = 0.0;
-    oversamplers_[ch].upsample(static_cast<double>(safeIn), up0, up1);
-    const double s0 = shapeSample(params_.model, ch, up0, drive, character, even, odd);
-    const double s1 = shapeSample(params_.model, ch, up1, drive, character, even, odd);
-    const double wet = dcBlockers_[ch].process(oversamplers_[ch].downsample(s0, s1));
+    double shaped = 0.0;
+    if (params_.hqMode == HqMode::Hq4x)
+    {
+        std::array<double, 4> u{};
+        oversamplers4x_[ch].upsample(static_cast<double>(safeIn), u);
+        for (double& sample : u)
+            sample = shapeSample(params_.model, ch, sample, drive, character, even, odd, true);
+        shaped = oversamplers4x_[ch].downsample(u);
+    }
+    else
+    {
+        double up0 = 0.0, up1 = 0.0;
+        oversamplers_[ch].upsample(static_cast<double>(safeIn), up0, up1);
+        const double s0 = shapeSample(params_.model, ch, up0, drive, character, even, odd, false);
+        const double s1 = shapeSample(params_.model, ch, up1, drive, character, even, odd, false);
+        shaped = oversamplers_[ch].downsample(s0, s1);
+    }
+    const double wet = dcBlockers_[ch].process(shaped);
 
     const double mixed = static_cast<double>(safeIn) + static_cast<double>(mix) * (wet - static_cast<double>(safeIn));
     const double out = static_cast<double>(safeIn) + static_cast<double>(active) * (mixed - static_cast<double>(safeIn));

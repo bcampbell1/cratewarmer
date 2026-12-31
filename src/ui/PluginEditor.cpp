@@ -47,7 +47,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
 
     // Top bar preset browser & utility buttons
     for (auto* b : { &prevPresetBtn_, &nextPresetBtn_, &savePresetBtn_, &dupPresetBtn_,
-                     &resetBtn_, &slotABtn_, &slotBBtn_, &copySlotBtn_, &scaleBtn_, &aboutBtn_, &stereoModeBtn_ })
+                     &resetBtn_, &slotABtn_, &slotBBtn_, &copySlotBtn_, &hqBtn_, &scaleBtn_, &aboutBtn_, &stereoModeBtn_ })
     {
         b->setColour(juce::TextButton::buttonColourId, ui::Palette::kPanelRecessed);
         b->setColour(juce::TextButton::textColourOffId, ui::Palette::kIvory);
@@ -108,6 +108,17 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     slotABtn_.setToggleState(!processor_.isSlotBActive(), juce::dontSendNotification);
     slotBBtn_.setToggleState(processor_.isSlotBActive(), juce::dontSendNotification);
 
+    hqBtn_.onClick = [this] {
+        if (auto* p = processor_.getAPVTS().getParameter(params::kHqMode))
+        {
+            const int cur = juce::jlimit(0, 2, static_cast<int>(std::lround(p->convertFrom0to1(p->getValue()))));
+            const int next = (cur + 1) % 3;
+            p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(next)));
+            updateHqButton();
+        }
+    };
+    updateHqButton();
+
     scaleBtn_.onClick = [this] {
         scaleMode_ = (scaleMode_ + 1) % 3;
         const float factor = (scaleMode_ == 0) ? 0.85f : (scaleMode_ == 2 ? 1.15f : 1.0f);
@@ -130,6 +141,7 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
     slotABtn_.setTooltip("switches to comparison slot a.");
     slotBBtn_.setTooltip("switches to comparison slot b.");
     copySlotBtn_.setTooltip("copies the active a/b slot settings into the other slot.");
+    hqBtn_.setTooltip("cycles anti-aliased oversampling (1x low-cpu, 2x studio, 4x master) on saturation, post-chain fx, dynamics rounding, and soft clip.");
     scaleBtn_.setTooltip("cycles the plugin window scale (85%, 100%, 115%).");
     aboutBtn_.setTooltip("opens about CRATEWARMER (credits, build info, and github link).");
     bypassBtn_.setTooltip("smoothly bypasses all processing for dry/wet comparison.");
@@ -206,9 +218,13 @@ CratewarmerAudioProcessorEditor::CratewarmerAudioProcessorEditor(CratewarmerAudi
             const int next = (cur + 1) % 3;
             p->setValueNotifyingHost(p->convertTo0to1(static_cast<float>(next)));
             updateStereoModeButton();
+    updateHqButton();
+    processor_.syncHostLatency();
         }
     };
     updateStereoModeButton();
+    updateHqButton();
+    processor_.syncHostLatency();
 
     configureKnobBehavior(inputTrimSlider_, true);
     configureKnobBehavior(outputGainSlider_, true);
@@ -421,7 +437,29 @@ void CratewarmerAudioProcessorEditor::placeKnob(MiniKnob& k, int x, int y, int w
 void CratewarmerAudioProcessorEditor::updatePresetLabel()
 {
     processor_.syncCustomOrderFromTree();
+    processor_.syncHostLatency();
     presetDisplayBtn_.setButtonText(processor_.getPresetManager().getCurrentName().toLowerCase());
+}
+
+void CratewarmerAudioProcessorEditor::updateHqButton()
+{
+    const int mode = juce::jlimit(
+        0, 2, static_cast<int>(std::lround(processor_.getAPVTS().getRawParameterValue(params::kHqMode)->load())));
+    if (mode == 0)
+    {
+        hqBtn_.setButtonText("hq 1x");
+        hqBtn_.setToggleState(false, juce::dontSendNotification);
+    }
+    else if (mode == 1)
+    {
+        hqBtn_.setButtonText("hq 2x");
+        hqBtn_.setToggleState(true, juce::dontSendNotification);
+    }
+    else
+    {
+        hqBtn_.setButtonText("hq 4x");
+        hqBtn_.setToggleState(true, juce::dontSendNotification);
+    }
 }
 
 void CratewarmerAudioProcessorEditor::updateStereoModeButton()
@@ -578,6 +616,8 @@ void CratewarmerAudioProcessorEditor::timerCallback()
                                   autoGainOn,
                                   softClipOn);
     updateStereoModeButton();
+    updateHqButton();
+    processor_.syncHostLatency();
 
     if (!dragActive_)
     {
@@ -928,21 +968,22 @@ void CratewarmerAudioProcessorEditor::layoutModuleBays()
 
 void CratewarmerAudioProcessorEditor::resized()
 {
-    // 1. Top utility bar (includes 100% scale & about cleanly — no redundant middle bar!)
-    prevPresetBtn_.setBounds(278, 17, 24, 26);
-    presetDisplayBtn_.setBounds(305, 17, 224, 26);
-    nextPresetBtn_.setBounds(532, 17, 24, 26);
-    savePresetBtn_.setBounds(564, 17, 46, 26);
-    dupPresetBtn_.setBounds(613, 17, 40, 26);
-    resetBtn_.setBounds(656, 17, 52, 26);
+    // 1. Top utility bar (includes hq, 100% scale & about cleanly — no redundant middle bar!)
+    prevPresetBtn_.setBounds(272, 17, 24, 26);
+    presetDisplayBtn_.setBounds(299, 17, 192, 26);
+    nextPresetBtn_.setBounds(494, 17, 24, 26);
+    savePresetBtn_.setBounds(526, 17, 44, 26);
+    dupPresetBtn_.setBounds(573, 17, 38, 26);
+    resetBtn_.setBounds(614, 17, 48, 26);
 
-    slotABtn_.setBounds(722, 17, 26, 26);
-    slotBBtn_.setBounds(750, 17, 26, 26);
-    copySlotBtn_.setBounds(779, 17, 38, 26);
+    slotABtn_.setBounds(672, 17, 24, 26);
+    slotBBtn_.setBounds(699, 17, 24, 26);
+    copySlotBtn_.setBounds(726, 17, 36, 26);
 
-    scaleBtn_.setBounds(832, 17, 48, 26);
-    aboutBtn_.setBounds(884, 17, 54, 26);
-    bypassBtn_.setBounds(954, 17, 104, 26);
+    hqBtn_.setBounds(774, 17, 58, 26);
+    scaleBtn_.setBounds(836, 17, 46, 26);
+    aboutBtn_.setBounds(886, 17, 52, 26);
+    bypassBtn_.setBounds(950, 17, 108, 26);
 
     // 2. 6 Draggable Module bays
     layoutModuleBays();

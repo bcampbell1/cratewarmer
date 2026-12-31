@@ -14,6 +14,36 @@ inline double hannWindow(double phase) noexcept
 {
     return 0.5 * (1.0 - std::cos(2.0 * std::numbers::pi * phase));
 }
+
+template <typename ShapeFn>
+inline double runStageOversampled(HqMode mode,
+                                  Oversampler2x& os2,
+                                  Oversampler4x& os4,
+                                  double x,
+                                  ShapeFn&& shapeFn) noexcept
+{
+    switch (mode)
+    {
+        case HqMode::Hq2x:
+        {
+            double u0 = 0.0;
+            double u1 = 0.0;
+            os2.upsample(x, u0, u1);
+            return os2.downsample(shapeFn(u0, 0), shapeFn(u1, 1));
+        }
+        case HqMode::Hq4x:
+        {
+            std::array<double, 4> u{};
+            os4.upsample(x, u);
+            for (int k = 0; k < 4; ++k)
+                u[static_cast<size_t>(k)] = shapeFn(u[static_cast<size_t>(k)], k);
+            return os4.downsample(u);
+        }
+        case HqMode::Off1x:
+        default:
+            return shapeFn(x, 0);
+    }
+}
 } // namespace
 
 void GlobalPostStage::prepare(double sampleRate)
@@ -74,6 +104,14 @@ void GlobalPostStage::reset() noexcept
         warpLP_[idx].reset();
         subLP_[idx].reset();
         dcBlockers_[idx].reset();
+        warmOs2_[idx].reset();
+        warmOs4_[idx].reset();
+        crunchOs2_[idx].reset();
+        crunchOs4_[idx].reset();
+        warpOs2_[idx].reset();
+        warpOs4_[idx].reset();
+        ringOs2_[idx].reset();
+        ringOs4_[idx].reset();
 
         std::fill(ghostBuf_[idx].begin(), ghostBuf_[idx].end(), 0.0f);
         std::fill(subBuf_[idx].begin(), subBuf_[idx].end(), 0.0f);
@@ -119,6 +157,22 @@ void GlobalPostStage::setParams(const GlobalPostParams& params) noexcept
     {
         lastSeed_ = params.seed;
         rngState_ = static_cast<uint64_t>(params.seed) * 0x517cc1b727220a95ULL + 17ULL;
+    }
+
+    if (params.hqMode != params_.hqMode)
+    {
+        for (int ch = 0; ch < kMaxChannels; ++ch)
+        {
+            const size_t idx = static_cast<size_t>(ch);
+            warmOs2_[idx].reset();
+            warmOs4_[idx].reset();
+            crunchOs2_[idx].reset();
+            crunchOs4_[idx].reset();
+            warpOs2_[idx].reset();
+            warpOs4_[idx].reset();
+            ringOs2_[idx].reset();
+            ringOs4_[idx].reset();
+        }
     }
 
     params_ = params;
@@ -173,12 +227,13 @@ void GlobalPostStage::updateFilters() noexcept
     const double toneTilt = (static_cast<double>(toneSmooth_.getCurrentValue()) - 0.5) * 2.0; // -1..+1
 
     const double weightDb = weight * 5.2;
-    const double lowTiltDb = (-toneTilt * 4.5) + (-std::min(0.0, texTilt) * 2.0);
-    const double highTiltDb = (toneTilt * 5.0) - (warm * 2.0);
+    const double lowTiltDb = (-toneTilt * 4.5) + (-std::min(0.0, texTilt) * 1.5);
+    // Keep warmth open & silky instead of double-cutting highs (let TONE tilt govern brightness).
+    const double highTiltDb = toneTilt * 5.5;
 
     const double maxFc = 0.45 * sampleRate_;
-    const double softAmount = std::clamp(warm * 0.72 + std::max(0.0, -texTilt) * 0.35, 0.0, 1.0);
-    const double softCutoff = maxFc * std::pow(6800.0 / std::max(6800.0, maxFc), softAmount);
+    const double softAmount = std::clamp(warm * 0.55 + std::max(0.0, -texTilt) * 0.30, 0.0, 1.0);
+    const double softCutoff = maxFc * std::pow(11500.0 / std::max(11500.0, maxFc), softAmount);
 
     const double ghostCutoff = std::clamp(4800.0 - ghost * 1500.0, 280.0, maxFc);
     const double ringCutoff = std::clamp(6200.0 - ring * 1800.0, 280.0, maxFc);
@@ -247,8 +302,16 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
     const double subWinA = hannWindow(subPhaseA);
     const double subWinB = hannWindow(subPhaseB);
 
-    // Advance ring modulator & warp LFO (strictly mono-linked!).
-    const double ringModVal = std::sin(2.0 * std::numbers::pi * ringPhase_);
+    // Advance ring modulator (strictly mono-linked, sub-sample accurate at 1x/2x/4x!) & warp LFO.
+    const int osSteps = (params_.hqMode == HqMode::Hq4x) ? 4 : (params_.hqMode == HqMode::Hq2x ? 2 : 1);
+    std::array<double, 4> ringModSub{ 0.0, 0.0, 0.0, 0.0 };
+    const double ringStep = static_cast<double>(ringFreq) / (sampleRate_ * static_cast<double>(osSteps));
+    for (int k = 0; k < osSteps; ++k)
+    {
+        ringModSub[static_cast<size_t>(k)] = std::sin(2.0 * std::numbers::pi * ringPhase_);
+        ringPhase_ += ringStep;
+        if (ringPhase_ >= 1.0) ringPhase_ -= 1.0;
+    }
     const double warpLfoVal = std::sin(2.0 * std::numbers::pi * warpLfoPhase_);
 
     ghostWritePos_ = (ghostWritePos_ + 1) % ghostBufLen_;
@@ -258,9 +321,6 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
     subWritePos_ = (subWritePos_ + 1) % subBufLen_;
     subPhase_ += 0.5 / static_cast<double>(subGrainLen_);
     if (subPhase_ >= 1.0) subPhase_ -= 1.0;
-
-    ringPhase_ += static_cast<double>(ringFreq) / sampleRate_;
-    if (ringPhase_ >= 1.0) ringPhase_ -= 1.0;
 
     warpLfoPhase_ += (0.35 + static_cast<double>(warp) * 0.65) / sampleRate_;
     if (warpLfoPhase_ >= 1.0) warpLfoPhase_ -= 1.0;
@@ -301,30 +361,36 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
         const size_t idx = static_cast<size_t>(ch);
         double s = static_cast<double>(sanitizeSample(frame[idx]));
 
-        // 1. Warmth (signal-gated even-harmonic bloom + gentle HF softening)
+        // 1. Warmth (signal-gated even-harmonic bloom + silky HF softening, oversampled in HQ)
         if (warm > 1.0e-4f || texSigned < -1.0e-4)
         {
-            const double bias = (static_cast<double>(warm) * 0.14) * std::tanh(std::abs(s) * 8.0);
-            const double wSat = (std::tanh((s * warmDrive + bias) * 0.9) - std::tanh(bias * 0.9))
-                              / std::max(0.85, std::tanh(warmDrive * 0.9));
+            const double normWarm = std::max(0.85, std::tanh(warmDrive * 0.9));
+            const double wSat = runStageOversampled(params_.hqMode, warmOs2_[idx], warmOs4_[idx], s,
+                [&](double u, int) noexcept {
+                    const double bias = (static_cast<double>(warm) * 0.14) * std::tanh(std::abs(u) * 8.0);
+                    return (std::tanh((u * warmDrive + bias) * 0.9) - std::tanh(bias * 0.9)) / normWarm;
+                });
             const double blend = std::clamp(static_cast<double>(warm) * 0.7 + std::max(0.0, -texSigned) * 0.35, 0.0, 1.0);
             s += blend * (wSat * 0.92 - s);
             s = warmSoftLP_[idx].processLowPass(s);
         }
 
-        // 2. Crunch + Grit side of Texture (tight harmonic bite + light digital step edge)
+        // 2. Crunch + Grit side of Texture (tight harmonic bite + light digital step edge, oversampled in HQ)
         if (crunch > 1.0e-4f || gritAmt > 1.0e-4)
         {
             const double amt = std::clamp(static_cast<double>(crunch) + gritAmt * 0.55, 0.0, 1.0);
             const double bits = 16.0 - amt * 8.5; // 16 bit -> ~7.5 bit at full crunch
-            const float q = quantizeLinear(static_cast<float>(s), static_cast<float>(bits),
-                                           QuantizationMode::Classic, rngState_);
-            const double driven = std::tanh(static_cast<double>(q) * crunchDrive)
-                                / std::max(0.90, std::tanh(crunchDrive * 0.85));
+            const double normCrunch = std::max(0.90, std::tanh(crunchDrive * 0.85));
+            const double driven = runStageOversampled(params_.hqMode, crunchOs2_[idx], crunchOs4_[idx], s,
+                [&](double u, int) noexcept {
+                    const float q = quantizeLinear(static_cast<float>(u), static_cast<float>(bits),
+                                                   QuantizationMode::Classic, rngState_);
+                    return std::tanh(static_cast<double>(q) * crunchDrive) / normCrunch;
+                });
             s += amt * 0.65 * (driven * 0.90 - s);
         }
 
-        // 3A. WARP — 4-stage liquid allpass disperser + smooth sinusoidal wavefolder
+        // 3A. WARP — 4-stage liquid allpass disperser + smooth sinusoidal wavefolder (oversampled in HQ)
         if (warp > 1.0e-4f)
         {
             double disp = s;
@@ -338,19 +404,24 @@ void GlobalPostStage::processFrame(std::array<float, 2>& frame, int numChannels)
                 disp = y;
             }
             const double foldDrive = 1.0 + warpD * 2.4;
-            const double folded = std::sin(disp * foldDrive * 1.10)
-                                * (0.72 / std::max(0.72, std::tanh(foldDrive * 0.68)));
+            const double foldScale = 0.72 / std::max(0.72, std::tanh(foldDrive * 0.68));
+            const double folded = runStageOversampled(params_.hqMode, warpOs2_[idx], warpOs4_[idx], disp,
+                [&](double u, int) noexcept {
+                    return std::sin(u * foldDrive * 1.10) * foldScale;
+                });
             const double wet = warpLP_[idx].processLowPass(0.35 * disp + 0.65 * folded);
             const double blend = warpD * 0.78;
             s += blend * (wet - s);
         }
 
-        // 3B. RING — warm sine ring-mod (slow dusty AM throb -> hollow Rhodes -> sci-fi bell)
+        // 3B. RING — warm sine ring-mod (slow dusty AM throb -> hollow Rhodes -> sci-fi bell, oversampled in HQ)
         if (ring > 1.0e-4f)
         {
             const double ringD = static_cast<double>(ring);
-            double rm = s * ringModVal * 1.25;
-            rm = std::tanh(rm * 1.20);
+            const double rm = runStageOversampled(params_.hqMode, ringOs2_[idx], ringOs4_[idx], s,
+                [&](double u, int k) noexcept {
+                    return std::tanh(u * ringModSub[static_cast<size_t>(k)] * 1.25 * 1.20);
+                });
             const double wet = ringLP_[idx].processLowPass(rm);
             const double blend = std::clamp(std::sqrt(ringD) * 0.68, 0.0, 0.68);
             s += blend * (wet - s);

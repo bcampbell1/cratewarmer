@@ -62,6 +62,8 @@ public:
 
     [[nodiscard]] float getGainReductionDb() const noexcept { return engine_.getGainReductionDb(); }
     [[nodiscard]] dsp::MeterSnapshot getMeters() const noexcept { return engine_.getMeters(); }
+    /** Call on the message thread to propagate any latency change (e.g., Movement pitch-mod PDC) to the host. */
+    void syncHostLatency();
     void copySamplerWaveform(std::array<float, dsp::CratewarmerEngine::kScopeSize>& out) const noexcept
     {
         engine_.copySamplerWaveform(out);
@@ -88,6 +90,7 @@ private:
     std::atomic<float>* autoGainParam_ = nullptr;
     std::atomic<float>* softClipParam_ = nullptr;
     std::atomic<float>* stereoModeParam_ = nullptr;
+    std::atomic<float>* hqModeParam_ = nullptr;
 
     // Global post-chain controls
     std::atomic<float>* macroTextureParam_ = nullptr;
@@ -166,6 +169,7 @@ private:
     PresetManager presetManager_;
 
     std::array<std::atomic<int>, 6> customOrder_{ { 0, 1, 2, 3, 4, 5 } };
+    std::atomic<int> desiredLatencySamples_{ 0 };
 
     juce::ValueTree slotAState_;
     juce::ValueTree slotBState_;

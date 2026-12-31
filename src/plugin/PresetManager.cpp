@@ -38,9 +38,9 @@ void PresetManager::buildFactoryPresets()
         true, {},
         { { kRouting, 2 },
           { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.34f },
-          { kTapeBias, 0.56f }, { kTapeLowEmph, 0.42f }, { kTapeHighEmph, 0.44f }, { kTapeComp, 0.25f }, { kTapeMix, 0.85f },
+          { kTapeBias, 0.56f }, { kTapeLowEmph, 0.38f }, { kTapeHighEmph, 0.54f }, { kTapeComp, 0.25f }, { kTapeMix, 0.85f },
           { kSatEnabled, 1 }, { kSatModel, 0 }, { kSatDrive, 0.22f }, { kSatEven, 0.58f }, { kSatOdd, 0.14f }, { kSatMix, 0.50f },
-          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLowDb, 1.5f }, { kToneHighDb, -1.2f }, { kToneHfSoften, 0.28f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLowDb, 1.2f }, { kToneHighDb, 0.0f }, { kToneHfSoften, 0.10f },
           { kDynEnabled, 1 }, { kDynComp, 0.28f }, { kDynAttackMs, 18.0f }, { kDynReleaseMs, 160.0f }, { kDynDensity, 0.32f }, { kDynMix, 0.65f },
           { kMacroWarmth, 0.25f }, { kMacroWeight, 0.18f } }
     });
@@ -52,7 +52,7 @@ void PresetManager::buildFactoryPresets()
         true, {},
         { { kRouting, 1 },
           { kSamplerEnabled, 1 }, { kSamplerModel, 0 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 26040.0f },
-          { kSamplerRecon, 0.86f }, { kSamplerAlias, 0.58f }, { kSamplerQuantMode, 0 }, { kSp1200OutMode, 0 },
+          { kSamplerRecon, 0.68f }, { kSamplerAlias, 0.58f }, { kSamplerQuantMode, 0 }, { kSp1200OutMode, 0 },
           { kSatEnabled, 1 }, { kSatModel, 1 }, { kSatDrive, 0.36f }, { kSatCharacter, 0.62f }, { kSatEven, 0.30f }, { kSatOdd, 0.45f }, { kSatMix, 0.62f },
           { kDynEnabled, 1 }, { kDynComp, 0.42f }, { kDynAttackMs, 11.0f }, { kDynReleaseMs, 95.0f }, { kDynDensity, 0.48f }, { kDynMix, 0.80f },
           { kToneEnabled, 1 }, { kTonePlacement, 2 }, { kToneLowDb, 2.2f }, { kToneLowEmph, 0.40f }, { kToneHighDb, 0.5f },
@@ -91,10 +91,10 @@ void PresetManager::buildFactoryPresets()
         "18 kHz variable rate | steep MF6-50 Butterworth roll-off | fat sample body",
         true, {},
         { { kRouting, 0 },
-          { kSamplerEnabled, 1 }, { kSamplerModel, 2 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 18000.0f },
-          { kSamplerRecon, 0.95f }, { kSamplerAlias, 0.18f }, { kSamplerQuantMode, 0 },
-          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.32f }, { kTapeLowEmph, 0.48f }, { kTapeMix, 0.72f },
-          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLowDb, 1.8f }, { kToneHfSoften, 0.20f },
+          { kSamplerEnabled, 1 }, { kSamplerModel, 2 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 20500.0f },
+          { kSamplerRecon, 0.82f }, { kSamplerAlias, 0.18f }, { kSamplerQuantMode, 0 },
+          { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 1 }, { kTapeDrive, 0.32f }, { kTapeLowEmph, 0.42f }, { kTapeHighEmph, 0.55f }, { kTapeMix, 0.72f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneLowDb, 1.5f }, { kToneHfSoften, 0.08f },
           { kMacroWarmth, 0.28f }, { kMacroWeight, 0.20f } }
     });
 
@@ -131,9 +131,9 @@ void PresetManager::buildFactoryPresets()
         true, {},
         { { kRouting, 0 },
           { kTapeEnabled, 1 }, { kTapePersonality, 2 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.58f }, { kTapeBias, 0.42f },
-          { kTapeLowEmph, 0.68f }, { kTapeHighEmph, 0.32f }, { kTapeComp, 0.48f }, { kTapeMix, 0.90f },
+          { kTapeLowEmph, 0.62f }, { kTapeHighEmph, 0.46f }, { kTapeComp, 0.48f }, { kTapeMix, 0.90f },
           { kMovEnabled, 1 }, { kMovWow, 0.20f }, { kMovFlutter, 0.14f }, { kMovDrift, 0.18f }, { kMovNoise, 0.08f }, { kMovWidth, 0.50f },
-          { kMacroWarmth, 0.30f }, { kMacroTone, 0.36f } }
+          { kMacroWarmth, 0.30f }, { kMacroTone, 0.46f } }
     });
 
     // 9. Dusty Crate Vinyl
@@ -145,7 +145,7 @@ void PresetManager::buildFactoryPresets()
           { kSamplerEnabled, 1 }, { kSamplerModel, 1 }, { kSamplerBitDepth, 12.0f }, { kSamplerRateHz, 32000.0f },
           { kSamplerRecon, 0.85f }, { kSamplerAlias, 0.35f },
           { kTapeEnabled, 1 }, { kTapePersonality, 1 }, { kTapeSpeed, 0 }, { kTapeDrive, 0.32f }, { kTapeMix, 0.72f },
-          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 65.0f }, { kToneLpfHz, 9500.0f }, { kToneHfSoften, 0.35f },
+          { kToneEnabled, 1 }, { kTonePlacement, 1 }, { kToneHpfHz, 65.0f }, { kToneLpfHz, 12500.0f }, { kToneHfSoften, 0.16f },
           { kMovEnabled, 1 }, { kMovWow, 0.24f }, { kMovFlutter, 0.16f }, { kMovDrift, 0.22f }, { kMovNoise, 0.28f }, { kMovClockInstab, 0.20f }, { kMovWidth, 0.44f },
           { kMacroWarmth, 0.24f }, { kMacroSub, 0.14f } }
     });

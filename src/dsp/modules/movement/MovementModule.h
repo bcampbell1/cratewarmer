@@ -48,6 +48,19 @@ public:
     /** Processes one frame in-place (stereo-aware for width & phase offset). */
     void processFrame(float* const* channelData, int numChannels, int sampleIndex) noexcept;
 
+    /** True when pitch modulation (wow/flutter/drift) is enabled and introducing base delay. */
+    [[nodiscard]] bool isPitchModActive() const noexcept
+    {
+        return params_.enabled
+            && (params_.wow > 1.0e-4f || params_.flutter > 1.0e-4f || params_.drift > 1.0e-4f);
+    }
+
+    /** Exact integer-sample nominal latency introduced by the pitch-modulation delay line. */
+    [[nodiscard]] int getLatencySamples() const noexcept
+    {
+        return isPitchModActive() ? baseDelaySamples_ : 0;
+    }
+
     /** Bounded jitter ratio fed directly into Module 02 (Sampler clock accumulator). */
     [[nodiscard]] float getClockJitterRatio() const noexcept { return currentJitterRatio_; }
 
@@ -64,6 +77,7 @@ private:
     std::array<std::vector<float>, kMaxChannels> delayBuf_{};
     int delayMask_ = 0;
     int writePos_ = 0;
+    int baseDelaySamples_ = 288;
 
     double wowPhase_ = 0.0;
     double flutterPhaseA_ = 0.0;

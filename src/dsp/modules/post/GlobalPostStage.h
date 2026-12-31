@@ -1,6 +1,7 @@
 #pragma once
 
 #include "dsp/core/BiquadFilter.h"
+#include "dsp/core/Oversampler.h"
 #include "dsp/core/ParameterSmoother.h"
 #include "dsp/core/TptFilters.h"
 
@@ -22,6 +23,7 @@ struct GlobalPostParams
     float weight = 0.0f;   // 0 .. 1 (0 = off/neutral)
     float tone = 0.50f;    // 0.5 = flat, <0.5 dark, >0.5 bright
     uint32_t seed = 1987;
+    HqMode hqMode = HqMode::Off1x;
 };
 
 /**
@@ -63,6 +65,16 @@ private:
     std::array<TptOnePole, kMaxChannels> warpLP_{};
     std::array<TptOnePole, kMaxChannels> subLP_{};
     std::array<DcBlocker, kMaxChannels> dcBlockers_{};
+
+    // Per-stage oversamplers (zero heap allocations; active only when hqMode != Off1x)
+    std::array<Oversampler2x, kMaxChannels> warmOs2_{};
+    std::array<Oversampler4x, kMaxChannels> warmOs4_{};
+    std::array<Oversampler2x, kMaxChannels> crunchOs2_{};
+    std::array<Oversampler4x, kMaxChannels> crunchOs4_{};
+    std::array<Oversampler2x, kMaxChannels> warpOs2_{};
+    std::array<Oversampler4x, kMaxChannels> warpOs4_{};
+    std::array<Oversampler2x, kMaxChannels> ringOs2_{};
+    std::array<Oversampler4x, kMaxChannels> ringOs4_{};
 
     // GHOST: dual Hann-windowed reverse circular buffer (~220 ms grain window)
     std::array<std::vector<float>, kMaxChannels> ghostBuf_{};

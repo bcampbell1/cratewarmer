@@ -26,7 +26,11 @@ void DynamicsModule::prepare(double sampleRate)
 void DynamicsModule::reset() noexcept
 {
     for (int ch = 0; ch < kMaxChannels; ++ch)
+    {
         scHpf_[static_cast<size_t>(ch)].reset();
+        roundOs2_[static_cast<size_t>(ch)].reset();
+        roundOs4_[static_cast<size_t>(ch)].reset();
+    }
 
     envDb_ = -90.0;
     grSmoothDb_ = 0.0;
@@ -40,6 +44,14 @@ void DynamicsModule::reset() noexcept
 
 void DynamicsModule::setParams(const DynamicsParams& params) noexcept
 {
+    if (params.hqMode != params_.hqMode)
+    {
+        for (int ch = 0; ch < kMaxChannels; ++ch)
+        {
+            roundOs2_[static_cast<size_t>(ch)].reset();
+            roundOs4_[static_cast<size_t>(ch)].reset();
+        }
+    }
     params_ = params;
     compSmooth_.setTargetValue(clampValue(params_.comp, 0.0f, 1.0f));
     densitySmooth_.setTargetValue(clampValue(params_.density, 0.0f, 1.0f));
@@ -120,10 +132,30 @@ void DynamicsModule::processFrame(float* const* channelData, int numChannels, in
         const double dry = static_cast<double>(sanitizeSample(channelData[ch][sampleIndex]));
         double wet = dry * gainLin;
 
-        // Subtle soft transient rounding scaled by DENSITY.
+        // Subtle soft transient rounding scaled by DENSITY (oversampled when HQ 2x/4x is active).
         if (density > 0.001f)
         {
-            const double rounded = std::tanh(wet * roundDrive) * roundNorm;
+            const size_t chIdx = static_cast<size_t>(ch);
+            double rounded = 0.0;
+            if (params_.hqMode == HqMode::Hq4x)
+            {
+                std::array<double, 4> u{};
+                roundOs4_[chIdx].upsample(wet, u);
+                for (double& sample : u)
+                    sample = std::tanh(sample * roundDrive) * roundNorm;
+                rounded = roundOs4_[chIdx].downsample(u);
+            }
+            else if (params_.hqMode == HqMode::Hq2x)
+            {
+                double u0 = 0.0, u1 = 0.0;
+                roundOs2_[chIdx].upsample(wet, u0, u1);
+                rounded = roundOs2_[chIdx].downsample(std::tanh(u0 * roundDrive) * roundNorm,
+                                                      std::tanh(u1 * roundDrive) * roundNorm);
+            }
+            else
+            {
+                rounded = std::tanh(wet * roundDrive) * roundNorm;
+            }
             wet += static_cast<double>(density) * 0.45 * (rounded - wet);
         }
 

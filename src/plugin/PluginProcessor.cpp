@@ -56,6 +56,7 @@ CratewarmerAudioProcessor::CratewarmerAudioProcessor()
     autoGainParam_ = apvts_.getRawParameterValue(params::kAutoGain);
     softClipParam_ = apvts_.getRawParameterValue(params::kSoftClip);
     stereoModeParam_ = apvts_.getRawParameterValue(params::kStereoMode);
+    hqModeParam_ = apvts_.getRawParameterValue(params::kHqMode);
 
     macroTextureParam_ = apvts_.getRawParameterValue(params::kMacroTexture);
     macroWarmthParam_ = apvts_.getRawParameterValue(params::kMacroWarmth);
@@ -181,6 +182,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
         juce::ParameterID{ params::kStereoMode, 1 }, "Stereo Mode",
         juce::StringArray{ "Stereo", "Bass Mono", "Mono" }, 0));
+    layout.push_back(std::make_unique<juce::AudioParameterChoice>(
+        juce::ParameterID{ params::kHqMode, 1 }, "HQ Oversampling",
+        juce::StringArray{ "1x", "2x", "4x" }, 0));
 
     // Global Post-Chain Controls (independent of module power switches; clean/neutral by default!)
     layout.push_back(pctParam(params::kMacroTexture, "Texture", 0.50f));
@@ -223,7 +227,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ params::kSamplerRateHz, 1 }, "Sample Rate", rateRange, 26040.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(khzFormat)));
-    layout.push_back(pctParam(params::kSamplerRecon, "Recon Filter", 0.65f));
+    layout.push_back(pctParam(params::kSamplerRecon, "Recon Filter", 0.50f));
     layout.push_back(pctParam(params::kSamplerAlias, "Aliasing", 0.50f));
     layout.push_back(pctParam(params::kSamplerResample, "Resample", 0.0f));
     layout.push_back(std::make_unique<juce::AudioParameterChoice>(
@@ -271,8 +275,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout CratewarmerAudioProcessor::c
     layout.push_back(std::make_unique<juce::AudioParameterFloat>(
         juce::ParameterID{ params::kToneLpfHz, 1 }, "Tone LPF", lpfRange, 20000.0f,
         juce::AudioParameterFloatAttributes().withStringFromValueFunction(hzFormat)));
-    layout.push_back(pctParam(params::kToneLowEmph, "Tone Low Emph", 0.15f));
-    layout.push_back(pctParam(params::kToneHfSoften, "Tone HF Soften", 0.10f));
+    layout.push_back(pctParam(params::kToneLowEmph, "Tone Low Emph", 0.0f));
+    layout.push_back(pctParam(params::kToneHfSoften, "Tone HF Soften", 0.0f));
 
     // Module 05 — Dynamics (OFF on initial load)
     layout.push_back(std::make_unique<juce::AudioParameterBool>(juce::ParameterID{ params::kDynEnabled, 1 }, "Dynamics On", false));
@@ -317,7 +321,15 @@ void CratewarmerAudioProcessor::prepareToPlay(double sampleRate, int samplesPerB
     const int numChannels = juce::jlimit(1, kMaxSupportedChannels, getTotalNumOutputChannels());
     syncEngineParams();
     engine_.prepare(sampleRate, samplesPerBlock, numChannels);
+    desiredLatencySamples_.store(engine_.getLatencySamples(), std::memory_order_relaxed);
     setLatencySamples(engine_.getLatencySamples());
+}
+
+void CratewarmerAudioProcessor::syncHostLatency()
+{
+    const int target = desiredLatencySamples_.load(std::memory_order_relaxed);
+    if (getLatencySamples() != target)
+        setLatencySamples(target);
 }
 
 void CratewarmerAudioProcessor::releaseResources()
@@ -350,6 +362,8 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
     p.softClip = loadParam(softClipParam_, 1.0f) >= 0.5f;
     p.stereoMode = static_cast<dsp::StereoMode>(
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(stereoModeParam_, 0.0f)))));
+    p.hqMode = static_cast<dsp::HqMode>(
+        juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(hqModeParam_, 0.0f)))));
 
     p.macros.texture = loadParam(macroTextureParam_, 0.50f);
     p.macros.warmth = loadParam(macroWarmthParam_, 0.0f);
@@ -379,7 +393,7 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
         juce::jlimit(0, 2, static_cast<int>(std::lround(loadParam(samplerModelParam_, 0.0f)))));
     p.sampler.engine.bitDepth = loadParam(samplerBitDepthParam_, 12.0f);
     p.sampler.engine.sampleRateHz = loadParam(samplerRateHzParam_, 26040.0f);
-    p.sampler.engine.recon = loadParam(samplerReconParam_, 0.65f);
+    p.sampler.engine.recon = loadParam(samplerReconParam_, 0.50f);
     p.sampler.engine.alias = loadParam(samplerAliasParam_, 0.50f);
     p.sampler.engine.resample = loadParam(samplerResampleParam_, 0.0f);
     p.sampler.engine.quantMode = static_cast<dsp::QuantizationMode>(
@@ -404,8 +418,8 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
     p.tone.highDb = loadParam(toneHighDbParam_, 0.0f);
     p.tone.hpfHz = loadParam(toneHpfHzParam_, 20.0f);
     p.tone.lpfHz = loadParam(toneLpfHzParam_, 20000.0f);
-    p.tone.lowEmph = loadParam(toneLowEmphParam_, 0.15f);
-    p.tone.hfSoften = loadParam(toneHfSoftenParam_, 0.10f);
+    p.tone.lowEmph = loadParam(toneLowEmphParam_, 0.0f);
+    p.tone.hfSoften = loadParam(toneHfSoftenParam_, 0.0f);
 
     p.dynamics.enabled = loadParam(dynEnabledParam_, 0.0f) >= 0.5f;
     p.dynamics.comp = loadParam(dynCompParam_, 0.20f);
@@ -426,6 +440,7 @@ void CratewarmerAudioProcessor::syncEngineParams() noexcept
     p.movement.seed = static_cast<uint32_t>(juce::jlimit(1, 9999, static_cast<int>(std::lround(loadParam(movSeedParam_, 1987.0f)))));
 
     engine_.setParams(p);
+    desiredLatencySamples_.store(engine_.getLatencySamples(), std::memory_order_relaxed);
 }
 
 void CratewarmerAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,
@@ -464,6 +479,8 @@ void CratewarmerAudioProcessor::setCurrentProgram(int index)
 {
     presetManager_.loadPreset(juce::jlimit(0, getNumPrograms() - 1, index));
     syncCustomOrderFromTree();
+    syncEngineParams();
+    syncHostLatency();
 }
 
 const juce::String CratewarmerAudioProcessor::getProgramName(int index)
@@ -591,6 +608,8 @@ void CratewarmerAudioProcessor::setStateInformation(const void* data, int sizeIn
             if (auto* boolParam = dynamic_cast<juce::AudioParameterBool*>(param))
                 boolParam->setValueNotifyingHost(boolParam->get() ? 1.0f : 0.0f);
         }
+        syncEngineParams();
+        syncHostLatency();
     }
 }
 } // namespace cratewarmer

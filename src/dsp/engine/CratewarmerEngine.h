@@ -1,5 +1,6 @@
 #pragma once
 
+#include "dsp/core/Oversampler.h"
 #include "dsp/core/ParameterSmoother.h"
 #include "dsp/modules/dynamics/DynamicsModule.h"
 #include "dsp/modules/movement/MovementModule.h"
@@ -109,6 +110,7 @@ public:
         bool autoGain = true;
         bool softClip = true;
         StereoMode stereoMode = StereoMode::Stereo;
+        HqMode hqMode = HqMode::Off1x;
 
         RoutingConfig routing = RoutingConfig::ClassicConsole;
         std::array<int, 6> customOrder{ 0, 1, 2, 3, 4, 5 };
@@ -128,7 +130,7 @@ public:
 
     void process(float* const* channelData, int numChannels, int numSamples) noexcept;
 
-    [[nodiscard]] int getLatencySamples() const noexcept { return 0; }
+    [[nodiscard]] int getLatencySamples() const noexcept { return movement_.getLatencySamples(); }
     [[nodiscard]] bool isPrepared() const noexcept { return prepared_; }
     [[nodiscard]] float getGainReductionDb() const noexcept { return dynamics_.getGainReductionDb(); }
 
@@ -189,6 +191,11 @@ private:
     GlobalPostStage globalPost_;
     TptOnePole sideBassHpf1_;
     TptOnePole sideBassHpf2_;
+    std::array<Oversampler2x, 2> clipOs2_{};
+    std::array<Oversampler4x, 2> clipOs4_{};
+    std::array<std::vector<float>, 2> dryDelayBuf_{};
+    int dryDelayMask_ = 0;
+    int dryWritePos_ = 0;
 
     Params currentParams_{};
     std::array<int, 6> activeOrder_{ 0, 1, 2, 3, 4, 5 };

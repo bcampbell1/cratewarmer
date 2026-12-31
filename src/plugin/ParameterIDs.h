@@ -11,6 +11,7 @@ inline constexpr const char* kRouting = "routing";
 inline constexpr const char* kAutoGain = "auto_gain";
 inline constexpr const char* kSoftClip = "soft_clip";
 inline constexpr const char* kStereoMode = "stereo_mode";
+inline constexpr const char* kHqMode = "hq_mode";
 
 // Global Post-Chain Controls (independent of module power switches!)
 inline constexpr const char* kMacroTexture = "macro_texture";
