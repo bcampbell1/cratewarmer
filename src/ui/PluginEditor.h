@@ -1,5 +1,8 @@
 #pragma once
 
+#include "ui/CratewarmerLookAndFeel.h"
+#include "ui/HardwareDisplays.h"
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
@@ -12,10 +15,8 @@ namespace chonkbox
 class ChonkboxAudioProcessor;
 
 /**
- * Functional Phase 4 audition editor with Preset browser, A/B compare, Routing,
- * 6 global macros, live VU/GR readout, and tabbed access to all 6 DSP modules.
- * Strictly displays "CHONKBOX" uppercase with no tagline.
- * (Full brushed-hardware UI makeover is Phase 5.)
+ * Full Phase 5 vintage brushed-charcoal hardware UI for CRATEWARMER (by Crates).
+ * Always displays "CRATEWARMER" uppercase with NO tagline.
  */
 class ChonkboxAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                            private juce::Timer
@@ -28,84 +29,96 @@ public:
     void resized() override;
 
 private:
-    enum class ModuleTab
+    struct MiniKnob
     {
-        Tape = 0,
-        Sampler = 1,
-        Saturation = 2,
-        Tone = 3,
-        Dynamics = 4,
-        Movement = 5
-    };
-
-    struct ControlSlot
-    {
-        std::unique_ptr<juce::Label> label;
         std::unique_ptr<juce::Slider> slider;
-        std::unique_ptr<juce::ComboBox> combo;
-        std::unique_ptr<juce::ToggleButton> toggle;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sliderAtt;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> comboAtt;
-        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> buttonAtt;
-        ModuleTab tab = ModuleTab::Tape;
+        std::unique_ptr<juce::Label> label;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> att;
+        juce::Rectangle<int> bounds;
     };
 
-    void addKnob(ModuleTab tab, const char* paramId, const juce::String& title);
-    void addChoice(ModuleTab tab, const char* paramId, const juce::String& title, const juce::StringArray& items);
-    void addToggle(ModuleTab tab, const char* paramId, const juce::String& title);
-    void addMacroKnob(const char* paramId, const juce::String& title, size_t idx);
-    void setActiveTab(ModuleTab tab);
-    void layoutActiveTab();
+    struct ComboItem
+    {
+        std::unique_ptr<juce::ComboBox> box;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> att;
+    };
+
+    struct PowerLed
+    {
+        std::unique_ptr<juce::ToggleButton> button;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> att;
+    };
+
+    MiniKnob& makeKnob(const char* paramId, const juce::String& title, bool showTextBox = true);
+    ComboItem makeCombo(const char* paramId, const juce::StringArray& items);
+    PowerLed makePowerLed(const char* paramId);
+    void placeKnob(MiniKnob& k, int x, int y, int w, int h);
     void updatePresetLabel();
+    void updateCategoryPillStates();
     void timerCallback() override;
 
     ChonkboxAudioProcessor& processor_;
-    ModuleTab activeTab_ = ModuleTab::Tape;
+    ui::CratewarmerLookAndFeel lookAndFeel_;
+    juce::Image brushedTexture_;
 
-    // Top bar: Preset browser, A/B, Bypass
-    juce::TextButton prevPresetButton_{ "<" };
-    juce::TextButton nextPresetButton_{ ">" };
+    // Top bar
+    juce::TextButton prevPresetBtn_{ "<" };
+    juce::TextButton nextPresetBtn_{ ">" };
     juce::Label presetNameLabel_;
-    juce::ComboBox categoryBox_;
-    juce::TextButton slotAButton_{ "A" };
-    juce::TextButton slotBButton_{ "B" };
-    juce::TextButton copySlotButton_{ "A>B" };
-    juce::ToggleButton bypassButton_{ "BYPASS" };
+    juce::TextButton savePresetBtn_{ "SAVE" };
+    juce::TextButton dupPresetBtn_{ "DUP" };
+    juce::TextButton slotABtn_{ "A" };
+    juce::TextButton slotBBtn_{ "B" };
+    juce::TextButton copySlotBtn_{ "A>B" };
+    juce::ToggleButton bypassBtn_{ "BYPASS" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> bypassAtt_;
 
-    // Global gain/mix strip
-    juce::Slider inputGainSlider_;
-    juce::Slider mixSlider_;
+    // Upper macro & metering strip
+    std::array<std::unique_ptr<juce::Slider>, 7> topSliders_; // Texture, Warmth, Crunch, Weight, Mov, Tone, Mix
+    std::array<std::unique_ptr<juce::Label>, 7> topLabels_;
+    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 7> topAtts_;
+
+    ui::VuMeterComponent vuL_{ "L" };
+    ui::VuMeterComponent vuR_{ "R" };
+    ui::LedBarMeterComponent ledMeter_;
+    juce::Slider inputTrimSlider_;
     juce::Slider outputGainSlider_;
-    juce::Label inputLabel_{ {}, "INPUT" };
-    juce::Label mixLabel_{ {}, "MIX" };
-    juce::Label outputLabel_{ {}, "OUTPUT" };
+    juce::Label inputTrimLabel_{ {}, "INPUT" };
+    juce::Label outputGainLabel_{ {}, "OUTPUT" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> inputAtt_;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> outputAtt_;
 
-    // 6 Macro knobs
-    std::array<juce::Slider, 6> macroSliders_;
-    std::array<juce::Label, 6> macroLabels_;
-    std::array<std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment>, 6> macroAttachments_;
+    // 6 Module bays
+    std::array<PowerLed, 6> moduleLeds_;
+    ui::TapeReelDisplay tapeReelDisplay_;
+    ui::SamplerLcdDisplay samplerLcdDisplay_;
+    ui::TubeGlowDisplay tubeGlowDisplay_;
+    ui::EqCurveDisplay eqCurveDisplay_;
+    ui::GrArcMeterComponent grMeter_;
+    ui::MovementWaveDisplay movementWaveDisplay_;
 
-    // Routing selector
-    juce::Label routingLabel_{ {}, "ROUTING" };
-    juce::ComboBox routingBox_;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> routingAttachment_;
+    ComboItem tapePersCombo_;
+    ComboItem tapeSpeedCombo_;
+    ComboItem samplerModelCombo_;
+    ComboItem samplerQuantCombo_;
+    ComboItem spOutCombo_;
+    ComboItem satModelCombo_;
+    ComboItem tonePlaceCombo_;
+    ComboItem routingCombo_;
 
-    using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
-    using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
-    std::unique_ptr<SliderAttachment> inputAttachment_;
-    std::unique_ptr<SliderAttachment> mixAttachment_;
-    std::unique_ptr<SliderAttachment> outputAttachment_;
-    std::unique_ptr<ButtonAttachment> bypassAttachment_;
+    std::vector<std::unique_ptr<MiniKnob>> moduleKnobs_;
 
-    // 6 module tab buttons
-    std::array<juce::TextButton, 6> tabButtons_;
-    std::vector<ControlSlot> controls_;
+    // Bottom bar
+    ui::RoutingFlowDisplay routingFlow_;
+    juce::String activeCategory_{ "All" };
+    std::vector<std::unique_ptr<juce::TextButton>> categoryPills_;
 
-    float currentGrDb_ = 0.0f;
-    float currentVuL_ = 0.0f;
-    float currentVuR_ = 0.0f;
-    juce::String lcdTitle_{ "VINTAGE TAPE" };
-    juce::String lcdSub_{ "Module 01" };
+    // Cached panel geometry for paint()
+    juce::Rectangle<float> macroPanelBounds_;
+    juce::Rectangle<float> meterPanelBounds_;
+    std::array<juce::Rectangle<float>, 6> moduleBounds_{};
+    juce::Rectangle<float> routingPanelBounds_;
+    juce::Rectangle<float> categoryPanelBounds_;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(ChonkboxAudioProcessorEditor)
 };

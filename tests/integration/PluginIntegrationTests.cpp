@@ -12,7 +12,7 @@ using Catch::Approx;
 TEST_CASE("Processor identity and zero latency", "[integration][identity]")
 {
     chonkbox::ChonkboxAudioProcessor processor;
-    REQUIRE(processor.getName() == "CHONKBOX");
+    REQUIRE(processor.getName() == "CRATEWARMER");
     REQUIRE_FALSE(processor.acceptsMidi());
     REQUIRE_FALSE(processor.producesMidi());
     REQUIRE_FALSE(processor.isMidiEffect());

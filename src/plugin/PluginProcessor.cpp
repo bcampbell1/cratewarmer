@@ -18,7 +18,7 @@ ChonkboxAudioProcessor::ChonkboxAudioProcessor()
     : AudioProcessor(BusesProperties()
                          .withInput("Input", juce::AudioChannelSet::stereo(), true)
                          .withOutput("Output", juce::AudioChannelSet::stereo(), true)),
-      apvts_(*this, nullptr, "CHONKBOX_STATE", createParameterLayout()),
+      apvts_(*this, nullptr, "CRATEWARMER_STATE", createParameterLayout()),
       presetManager_(apvts_)
 {
     inputGainParam_ = apvts_.getRawParameterValue(params::kInputGainDb);

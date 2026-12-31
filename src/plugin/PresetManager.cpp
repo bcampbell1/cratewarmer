@@ -13,7 +13,8 @@ PresetManager::PresetManager(juce::AudioProcessorValueTreeState& apvts)
 juce::File PresetManager::getUserPresetDir()
 {
     return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory)
-        .getChildFile("CHONKBOX")
+        .getChildFile("Crates")
+        .getChildFile("CRATEWARMER")
         .getChildFile("Presets");
 }
 

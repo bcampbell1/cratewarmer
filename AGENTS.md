@@ -2,7 +2,8 @@
 
 ## 1. PRODUCT IDENTITY
 
-Product name: CHONKBOX
+Product name: CRATEWARMER
+Manufacturer: Crates
 Brand styling: Always uppercase.
 
 No tagline is currently assigned.
@@ -208,7 +209,7 @@ real-time safe state management.
 
 ## 8. VISUAL IDENTITY
 
-Brand name: CHONKBOX.
+Brand name: CRATEWARMER.
 Always display the product name uppercase.
 
 No tagline.

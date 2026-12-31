@@ -58,6 +58,8 @@ target_link_libraries(chonkbox_dsp PRIVATE chonkbox_warnings)
 set(CHONKBOX_PLUGIN_SOURCES
     src/plugin/PluginProcessor.cpp
     src/plugin/PresetManager.cpp
+    src/ui/CratewarmerLookAndFeel.cpp
+    src/ui/HardwareDisplays.cpp
     src/ui/PluginEditor.cpp
 )
 
@@ -65,11 +67,11 @@ set(CHONKBOX_PLUGIN_SOURCES
 # JUCE Audio Plugin target (VST3 + AU + Standalone)
 # ---------------------------------------------------------------------------
 juce_add_plugin(CHONKBOX
-    COMPANY_NAME "CHONKBOX"
-    BUNDLE_ID "com.chonkbox.audio.chonkbox"
-    PLUGIN_MANUFACTURER_CODE Chnk
-    PLUGIN_CODE Chbx
-    PRODUCT_NAME "CHONKBOX"
+    COMPANY_NAME "Crates"
+    BUNDLE_ID "com.crates.audio.cratewarmer"
+    PLUGIN_MANUFACTURER_CODE Crts
+    PLUGIN_CODE Crwm
+    PRODUCT_NAME "CRATEWARMER"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT FALSE
     NEEDS_MIDI_OUTPUT FALSE
